@@ -1,0 +1,107 @@
+"""Authentication, password hashing, and JWT utilities using Python stdlib."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from typing import Any
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.database.session import get_db
+from app.models.db_models import User
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(data: str) -> bytes:
+    padding = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode(data + padding)
+
+
+def hash_password(password: str) -> str:
+    """Hash a password with PBKDF2-HMAC-SHA256 and a random 16-byte salt."""
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+    return f"pbkdf2_sha256${salt}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    """Verify a plaintext password against a stored PBKDF2 hash."""
+    try:
+        scheme, salt, expected_hex = stored_hash.split("$", 2)
+    except ValueError:
+        return False
+    if scheme != "pbkdf2_sha256":
+        return False
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+    return hmac.compare_digest(dk.hex(), expected_hex)
+
+
+def create_access_token(subject: str, role: str, org_id: str) -> str:
+    """Create a signed HS256 JWT token."""
+    header = _b64url_encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode("utf-8"))
+    now = int(time.time())
+    payload_dict: dict[str, Any] = {
+        "sub": subject,
+        "role": role,
+        "org_id": org_id,
+        "iat": now,
+        "exp": now + settings.token_expire_minutes * 60,
+    }
+    payload = _b64url_encode(json.dumps(payload_dict).encode("utf-8"))
+    signing_input = f"{header}.{payload}".encode("ascii")
+    sig = hmac.new(settings.secret_key.encode("utf-8"), signing_input, hashlib.sha256).digest()
+    return f"{header}.{payload}.{_b64url_encode(sig)}"
+
+
+def decode_access_token(token: str) -> dict[str, Any]:
+    """Verify and decode an HS256 JWT token."""
+    try:
+        header_b64, payload_b64, sig_b64 = token.split(".", 2)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token format"
+        ) from exc
+
+    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+    expected_sig = hmac.new(
+        settings.secret_key.encode("utf-8"), signing_input, hashlib.sha256
+    ).digest()
+    if not hmac.compare_digest(_b64url_encode(expected_sig), sig_b64):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token signature"
+        )
+
+    payload = json.loads(_b64url_decode(payload_b64))
+    if payload.get("exp", 0) < int(time.time()):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token expired")
+    return payload
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    """FastAPI dependency returning the authenticated active user."""
+    if not credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required"
+        )
+    payload = decode_access_token(credentials.credentials)
+    user = db.query(User).filter(User.email == payload.get("sub"), User.is_active.is_(True)).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive"
+        )
+    return user

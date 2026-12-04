@@ -1,0 +1,179 @@
+import React from "react";
+import { NavLink } from "react-router-dom";
+import {
+  BarChart3,
+  ChevronLeft,
+  ChevronRight,
+  Cpu,
+  FileSearch,
+  Globe,
+  LayoutDashboard,
+  Mail,
+  Network,
+  Plug,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  Terminal,
+  Users,
+} from "lucide-react";
+
+interface SidebarProps {
+  collapsed: boolean;
+  onToggle: () => void;
+  openIncidentsCount?: number;
+  mobileOpen?: boolean;
+  onMobileClose?: () => void;
+}
+
+const NAV_GROUPS = [
+  {
+    label: "WORKSPACE",
+    items: [
+      { to: "/", label: "Overview", icon: LayoutDashboard, showBadge: false },
+      { to: "/incidents", label: "Incidents", icon: ShieldAlert, showBadge: true },
+    ],
+  },
+  {
+    label: "SECURITY AGENTS",
+    items: [
+      { to: "/agents/email", label: "Email Security", icon: Mail, color: "#60A5FA" },
+      { to: "/agents/file", label: "File Security", icon: FileSearch, color: "#34D399" },
+      { to: "/agents/network", label: "Network Security", icon: Globe, color: "#FBBF24" },
+      { to: "/agents/log", label: "Log Analysis", icon: Terminal, color: "#C4B5FD" },
+    ],
+  },
+  {
+    label: "INTELLIGENCE",
+    items: [
+      { to: "/correlations", label: "Correlation Explorer", icon: Network },
+      { to: "/reports", label: "Reports & Analytics", icon: BarChart3 },
+    ],
+  },
+  {
+    label: "ADMINISTRATION",
+    items: [
+      { to: "/agents/manage", label: "Agent Management", icon: Cpu },
+      { to: "/integrations", label: "Integrations", icon: Plug },
+      { to: "/users-devices", label: "Users & Devices", icon: Users },
+      { to: "/settings", label: "Settings", icon: Settings },
+    ],
+  },
+];
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  collapsed,
+  onToggle,
+  openIncidentsCount = 0,
+  mobileOpen = false,
+  onMobileClose,
+}) => {
+  return (
+    <>
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/60 lg:hidden"
+          onClick={onMobileClose}
+        />
+      )}
+      <aside
+        className={`fixed lg:static inset-y-0 left-0 z-40 flex flex-col bg-eri-sidebar border-r border-eri-border transition-all duration-150 shrink-0 ${
+          collapsed ? "w-[72px]" : "w-[248px]"
+        } ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
+      >
+        <div className="h-[64px] px-4 flex items-center justify-between border-b border-eri-border">
+          <div className="flex items-center gap-2.5 overflow-hidden">
+            <div className="w-9 h-9 rounded-[8px] bg-eri-blue flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5 text-white" />
+            </div>
+            {!collapsed && (
+              <div className="min-w-0">
+                <div className="text-[15px] font-bold tracking-tight text-eri-text leading-tight">
+                  ERI
+                </div>
+                <div className="text-[10px] font-semibold tracking-wider text-eri-muted uppercase truncate">
+                  Security Intelligence
+                </div>
+              </div>
+            )}
+          </div>
+          <button
+            onClick={onToggle}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="hidden lg:inline-flex p-1.5 rounded text-eri-secondary hover:text-eri-text hover:bg-eri-card"
+          >
+            {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          </button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label}>
+              {!collapsed && (
+                <div className="px-2.5 mb-1.5 text-[11px] font-semibold tracking-wider text-eri-muted uppercase">
+                  {group.label}
+                </div>
+              )}
+              <div className="space-y-1">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.to === "/"}
+                      onClick={onMobileClose}
+                      className={({ isActive }) =>
+                        `flex items-center justify-between h-[40px] px-2.5 rounded-[6px] text-[14px] font-medium transition-colors ${
+                          isActive
+                            ? "bg-eri-blue text-white"
+                            : "text-eri-secondary hover:bg-eri-card hover:text-eri-text"
+                        }`
+                      }
+                    >
+                      {({ isActive }) => (
+                        <>
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <Icon
+                              className="w-4 h-4 shrink-0"
+                              style={{
+                                color: isActive ? "#FFFFFF" : (item as { color?: string }).color,
+                              }}
+                            />
+                            {!collapsed && <span className="truncate">{item.label}</span>}
+                          </span>
+                          {!collapsed && (item as { showBadge?: boolean }).showBadge && openIncidentsCount > 0 && (
+                            <span
+                              className={`px-1.5 py-0.5 text-[11px] font-semibold rounded ${
+                                isActive
+                                  ? "bg-white/20 text-white"
+                                  : "bg-eri-card text-eri-text border border-eri-border"
+                              }`}
+                            >
+                              {openIncidentsCount}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </NavLink>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        {!collapsed && (
+          <div className="p-3 border-t border-eri-border">
+            <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-[6px] bg-eri-surface border border-eri-border">
+              <span className="w-2 h-2 rounded-full bg-[#22C55E] eri-live-dot shrink-0" />
+              <span className="text-[11px] font-semibold tracking-wide text-eri-secondary uppercase">
+                System Active
+              </span>
+            </div>
+          </div>
+        )}
+      </aside>
+    </>
+  );
+};
