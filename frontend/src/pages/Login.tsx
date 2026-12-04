@@ -1,29 +1,46 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Lock, ShieldCheck } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { Eye, EyeOff, Lock, ShieldCheck, UserPlus } from "lucide-react";
 import { setToken } from "../services/api";
 import { Button } from "../components/ui/Button";
 
+const EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+
 export const Login: React.FC = () => {
   const navigate = useNavigate();
-  const [email, setEmail] = useState("admin@eri-sec.local");
-  const [password, setPassword] = useState("ERI-Admin-2026!");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!EMAIL_REGEX.test(trimmedEmail)) {
+      setError("Please enter a valid work email address (e.g. analyst@company.com).");
+      return;
+    }
+    if (!password) {
+      setError("Please enter your password.");
+      return;
+    }
+
     setLoading(true);
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: trimmedEmail, password }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.detail || "Authentication failed");
+        const detail = Array.isArray(body.detail)
+          ? body.detail[0]?.msg || "Authentication failed"
+          : body.detail || "Authentication failed";
+        throw new Error(detail);
       }
       const data = await res.json();
       setToken(data.access_token);
@@ -112,14 +129,24 @@ export const Login: React.FC = () => {
               <label className="block text-[12px] font-semibold text-eri-secondary mb-1.5">
                 Password
               </label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-                className="w-full h-[44px] px-3 rounded-[6px] bg-eri-input border border-eri-border text-[14px] text-eri-text placeholder:text-eri-muted focus:outline-none focus:border-eri-blue"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="w-full h-[44px] pl-3 pr-11 rounded-[6px] bg-eri-input border border-eri-border text-[14px] text-eri-text placeholder:text-eri-muted focus:outline-none focus:border-eri-blue"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded text-eri-secondary hover:text-eri-text focus:outline-none"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             {error && (
@@ -134,8 +161,19 @@ export const Login: React.FC = () => {
             </Button>
           </form>
 
+          <div className="pt-2 border-t border-eri-border flex items-center justify-between text-[13px]">
+            <span className="text-eri-secondary">New department or analyst?</span>
+            <Link
+              to="/request-access"
+              className="inline-flex items-center gap-1.5 font-semibold text-eri-blue-light hover:underline"
+            >
+              <UserPlus className="w-4 h-4" />
+              Request Access
+            </Link>
+          </div>
+
           <div className="p-3.5 rounded-[8px] bg-eri-card border border-eri-border text-[12px] text-eri-secondary space-y-1">
-            <div className="font-semibold text-eri-text">Local Prototype Credentials</div>
+            <div className="font-semibold text-eri-text">Local Prototype Admin</div>
             <div className="font-mono text-[11px]">admin@eri-sec.local / ERI-Admin-2026!</div>
           </div>
         </div>

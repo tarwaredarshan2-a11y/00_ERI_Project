@@ -10,13 +10,13 @@ ERI is a multi-agent cybersecurity investigation and decision-support platform d
 
 | Component | Status | Notes |
 | --- | --- | --- |
-| FastAPI Backend & Auth (PBKDF2 + HS256 JWT) | **Implemented** | `backend/app/main.py`, `backend/app/core/security.py` |
+| FastAPI Backend & Auth (PBKDF2 + HS256 JWT + Org Access Requests) | **Implemented** | `backend/app/main.py`, `backend/app/api/routes/auth.py` |
 | Email Security Agent (`.eml` parser, SPF/DKIM/DMARC/ARC, BEC rules) | **Implemented** | `backend/app/agents/email_agent/analyzer.py` |
 | File Security Agent (Quarantine, SHA-256, magic bytes, YARA patterns, URLs, ZIP) | **Implemented** | `backend/app/agents/file_agent/analyzer.py` |
 | Network Security Agent (DNS entropy/length, suspicious TLD/ports, flow volume) | **Implemented** | `backend/app/agents/network_agent/analyzer.py` |
 | Log Analysis Agent (Sigma-style process lineage, encoded PowerShell, auth sequences) | **Implemented** | `backend/app/agents/log_agent/analyzer.py` |
 | ERI Coordinator (Entity resolution, temporal correlation, incident creation, graph) | **Implemented** | `backend/app/coordinator/correlation.py` |
-| React + TypeScript Enterprise Dashboard (14 pages, Dark/Light themes) | **Implemented** | `frontend/src/pages/` |
+| React + TypeScript Enterprise Dashboard (15 pages, Login visibility toggle, Access Requests) | **Implemented** | `frontend/src/pages/` |
 | ClamAV / Zeek Live Daemon / LLM RAG Extensions | **Planned / Optional** | Configurable via `.env` |
 
 ---
@@ -114,14 +114,23 @@ All `/api/*` and `/health` requests from Vite are automatically proxied to `http
 
 ---
 
-## Default Login Credentials
+## Default Login Credentials & Access Requests
 
-Sign in at `http://localhost:5173/login` using either seeded account:
+Sign in at `http://localhost:5173/login` using either seeded account (with email format validation and password show/hide toggle), or submit an access request at `http://localhost:5173/request-access` to join an existing organisation/department or request a new organisation workspace. Pending requests are reviewed by administrators under **Users & Devices** (`/users-devices`).
 
 | Role | Email | Password |
 | --- | --- | --- |
 | **Administrator** | `admin@eri-sec.local` | `ERI-Admin-2026!` |
 | **SOC Analyst** | `analyst@eri-sec.local` | `ERI-Analyst-2026!` |
+
+---
+
+## ERI Positioning (vs. Firewall & Antivirus)
+
+ERI is **not** a replacement for a firewall or antivirus. It functions as an **investigation and cross-source correlation layer** above existing controls:
+- **Firewall**: Network traffic filtering -> produces network alerts/flows.
+- **Antivirus**: Malware prevention/detection -> produces file alerts.
+- **ERI**: Consumes Email, File, Network, and Endpoint Log evidence, correlates shared entities, builds an observed vs. inferred investigation graph, and supports analyst decisions.
 
 ---
 

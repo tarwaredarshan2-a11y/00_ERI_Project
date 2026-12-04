@@ -130,3 +130,22 @@ class IntegrationRecord(Base):
     last_sync: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     permissions_json: Mapped[str] = mapped_column(Text, default="[]")
     config_json: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class AccessRequest(Base):
+    __tablename__ = "access_requests"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    email: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    full_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+    request_type: Mapped[str] = mapped_column(String(24), default="join_org")
+    organisation_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    requested_org_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    requested_org_domain: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    department: Mapped[str] = mapped_column(String(80), default="Security Operations")
+    justification: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(24), default="pending")
+    reviewed_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

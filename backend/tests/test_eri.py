@@ -136,3 +136,92 @@ def test_four_agents_and_cross_agent_correlation(client: TestClient) -> None:
     graph = graph_res.json()
     assert len(graph["nodes"]) > 0
     assert len(graph["edges"]) > 0
+
+
+def test_email_validation_and_access_request_flow(client: TestClient) -> None:
+    # 1. Invalid email format is rejected
+    bad_login = client.post("/api/auth/login", json={"email": "not-an-email", "password": "secret"})
+    assert bad_login.status_code == 422
+
+    # 2. Public organisations endpoint lists ORG-001
+    orgs_res = client.get("/api/auth/organisations")
+    assert orgs_res.status_code == 200
+    assert any(o["id"] == "ORG-001" for o in orgs_res.json())
+
+    # 3. User requests access to join ORG-001
+    req_res = client.post(
+        "/api/auth/request-access",
+        json={
+            "email": "new.analyst@acme-sme.local",
+            "full_name": "New Analyst",
+            "password": "StrongPassword123!",
+            "request_type": "join_org",
+            "organisation_id": "ORG-001",
+            "department": "SOC Tier 1",
+            "justification": "Joining SOC team",
+        },
+    )
+    assert req_res.status_code == 201
+    req_id = req_res.json()["id"]
+
+    # 4. Pending user is blocked from login until approved
+    pending_login = client.post(
+        "/api/auth/login",
+        json={"email": "new.analyst@acme-sme.local", "password": "StrongPassword123!"},
+    )
+    assert pending_login.status_code == 403
+
+    # 5. Admin lists and approves the request
+    headers = _auth_headers(client)
+    list_res = client.get("/api/auth/access-requests", headers=headers)
+    assert list_res.status_code == 200
+    assert any(r["id"] == req_id and r["status"] == "pending" for r in list_res.json())
+
+    approve_res = client.post(
+        f"/api/auth/access-requests/{req_id}/decision",
+        headers=headers,
+        json={"decision": "approve", "role": "analyst"},
+    )
+    assert approve_res.status_code == 200
+    assert approve_res.json()["status"] == "approved"
+
+    # 6. Approved user can now sign in
+    ok_login = client.post(
+        "/api/auth/login",
+        json={"email": "new.analyst@acme-sme.local", "password": "StrongPassword123!"},
+    )
+    assert ok_login.status_code == 200
+    assert ok_login.json()["user"]["organisation_id"] == "ORG-001"
+
+    # 7. Requesting a new organisation and approving it creates a separate org admin
+    new_org_req = client.post(
+        "/api/auth/request-access",
+        json={
+            "email": "lead@finserve.com",
+            "full_name": "FinServe Lead",
+            "password": "StrongPassword123!",
+            "request_type": "create_org",
+            "requested_org_name": "FinServe Corp",
+            "requested_org_domain": "finserve.com",
+            "department": "Cyber Defence",
+        },
+    )
+    assert new_org_req.status_code == 201
+    org_req_id = new_org_req.json()["id"]
+
+    org_approve = client.post(
+        f"/api/auth/access-requests/{org_req_id}/decision",
+        headers=headers,
+        json={"decision": "approve"},
+    )
+    assert org_approve.status_code == 200
+    created_org_id = org_approve.json()["organisation_id"]
+    assert created_org_id and created_org_id != "ORG-001"
+
+    org_login = client.post(
+        "/api/auth/login",
+        json={"email": "lead@finserve.com", "password": "StrongPassword123!"},
+    )
+    assert org_login.status_code == 200
+    assert org_login.json()["user"]["role"] == "admin"
+    assert org_login.json()["user"]["organisation_id"] == created_org_id
