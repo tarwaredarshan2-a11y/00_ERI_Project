@@ -36,6 +36,17 @@ class TimelineEvent(BaseModel):
     severity: str
 
 
+class CorrelationExplanation(BaseModel):
+    source_finding: str
+    target_finding: str
+    source_agent: str
+    target_agent: str
+    shared_entity_type: str
+    shared_entity_value: str
+    link_kind: str
+    reason: str
+
+
 class IncidentSummaryOut(BaseModel):
     incident_id: str
     organisation_id: str
@@ -44,6 +55,9 @@ class IncidentSummaryOut(BaseModel):
     severity: str
     confidence: float | None = None
     confidence_method: str
+    risk_score: float | None = None
+    risk_level: str = "medium"
+    risk_breakdown: dict[str, Any] = Field(default_factory=dict)
     status: str
     affected_entity: str
     assigned_analyst: str | None = None
@@ -60,6 +74,7 @@ class IncidentDetailOut(IncidentSummaryOut):
     summary_uncertain: str
     timeline: list[TimelineEvent] = Field(default_factory=list)
     evidence: list[FindingSchema] = Field(default_factory=list)
+    correlation_explanations: list[CorrelationExplanation] = Field(default_factory=list)
     recommended_actions: list[RecommendedAction] = Field(default_factory=list)
     audit_history: list[AuditEntry] = Field(default_factory=list)
     entities: dict[str, list[Any]] = Field(default_factory=dict)

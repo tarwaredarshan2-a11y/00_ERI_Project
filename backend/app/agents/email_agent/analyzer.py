@@ -40,6 +40,7 @@ def analyze_email(
     now = datetime.now(timezone.utc)
     attachments: list[str] = []
     reply_to = ""
+    has_dkim_signature_header = False
 
     if raw_eml:
         msg = email.message_from_bytes(raw_eml, policy=policy.default)
@@ -47,6 +48,7 @@ def analyze_email(
         recipient = str(msg.get("To", recipient or ""))
         subject = str(msg.get("Subject", subject or "(No Subject)"))
         reply_to = str(msg.get("Reply-To", ""))
+        has_dkim_signature_header = bool(msg.get("DKIM-Signature"))
         auth_results_header = str(msg.get("Authentication-Results", auth_results_header or ""))
         body_parts: list[str] = []
         if msg.is_multipart():
@@ -124,9 +126,34 @@ def analyze_email(
 
     limitations = []
     if not auth_header:
-        limitations.append("No Authentication-Results header provided; SPF/DKIM/DMARC unverified")
+        limitations.append("No Authentication-Results header provided; SPF/DKIM/DMARC reported status unavailable.")
+    else:
+        limitations.append(
+            "SPF/DKIM/DMARC values are extracted from the upstream Authentication-Results header (reported, not independently cryptographically verified via live DNS)."
+        )
     if not attachments:
         limitations.append("No email attachments extracted from message payload")
+
+    reply_to_alignment = (
+        "mismatch"
+        if (reply_domain and sender_domain and reply_domain != sender_domain)
+        else ("aligned" if reply_domain and sender_domain else "not_present")
+    )
+    reported_auth_results = {
+        "spf": spf,
+        "dkim": dkim,
+        "dmarc": dmarc,
+        "arc": arc,
+        "source": "Authentication-Results header (reported by upstream MTA)",
+    }
+    independent_verification = {
+        "reply_to_alignment": reply_to_alignment,
+        "dkim_signature_header_present": has_dkim_signature_header,
+        "spf_dns_verified": False,
+        "dkim_crypto_verified": False,
+        "dmarc_dns_verified": False,
+        "note": "Live DNS/cryptographic DKIM verification is not performed in offline Level 2 mode.",
+    }
 
     finding = FindingSchema(
         finding_id=finding_id,
@@ -164,6 +191,8 @@ def analyze_email(
             "dkim": dkim,
             "dmarc": dmarc,
             "arc": arc,
+            "reported_auth_results": reported_auth_results,
+            "independent_verification": independent_verification,
             "bec_indicators": len(bec_hits),
             "bec_matches": bec_hits,
             "urls": urls[:10],

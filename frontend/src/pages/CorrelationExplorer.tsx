@@ -24,7 +24,7 @@ const ENTITY_COLORS: Record<string, string> = {
 
 interface GraphApiResponse {
   nodes: { id: string; label: string; kind: string; meta: Record<string, unknown> }[];
-  edges: { id: string; source: string; target: string; label: string; link_kind: string }[];
+  edges: { id: string; source: string; target: string; label: string; link_kind: string; reason?: string }[];
 }
 
 export const CorrelationExplorer: React.FC = () => {
@@ -183,6 +183,34 @@ export const CorrelationExplorer: React.FC = () => {
               Select a node in the graph or entity list to inspect its metadata and provenance.
             </p>
           )}
+
+          <div className="pt-3 border-t border-eri-border space-y-2">
+            <h3 className="text-[13px] font-semibold text-eri-text">
+              Relationship Provenance ({data?.edges.length || 0})
+            </h3>
+            <div className="space-y-1.5 max-h-[240px] overflow-y-auto pr-1">
+              {(data?.edges || []).map((edge) => (
+                <div
+                  key={edge.id}
+                  className="p-2 rounded bg-eri-surface border border-eri-border text-[11px] space-y-0.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-eri-text">{edge.label}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded uppercase text-[10px] font-semibold ${
+                        edge.link_kind === "observed"
+                          ? "bg-[#1E3A5F] text-[#93C5FD]"
+                          : "bg-[#422006] text-[#FCD34D]"
+                      }`}
+                    >
+                      {edge.link_kind}
+                    </span>
+                  </div>
+                  <div className="text-eri-secondary">{edge.reason || `${edge.source} → ${edge.target}`}</div>
+                </div>
+              ))}
+            </div>
+          </div>
         </Card>
       </div>
     </MainLayout>

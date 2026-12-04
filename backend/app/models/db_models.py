@@ -149,3 +149,20 @@ class AccessRequest(Base):
     reviewed_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentCommLog(Base):
+    __tablename__ = "agent_comm_logs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    orchestration_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    step_order: Mapped[int] = mapped_column(Integer, default=1)
+    from_agent: Mapped[str] = mapped_column(String(64), nullable=False)
+    to_agent: Mapped[str] = mapped_column(String(64), nullable=False)
+    indicator_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    indicator_value: Mapped[str] = mapped_column(String(240), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

@@ -12,10 +12,12 @@ from app.agents.email_agent.analyzer import analyze_email
 from app.agents.file_agent.analyzer import analyze_file
 from app.agents.log_agent.analyzer import analyze_log_events
 from app.agents.network_agent.analyzer import analyze_network_events
+from app.collectors.local_collectors import get_collector_capabilities, ingest_zeek_lines, scan_inbox_directory
 from app.coordinator.correlation import persist_finding_and_correlate
+from app.coordinator.orchestrator import orchestrate_email_investigation
 from app.core.security import get_current_user
 from app.database.session import get_db
-from app.models.db_models import AgentStatusRecord, EvidenceRecord, User
+from app.models.db_models import AgentCommLog, AgentStatusRecord, EvidenceRecord, User
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
 
@@ -159,3 +161,84 @@ def run_log_analysis(
         "detections": result["detections"],
         "events_processed": result["events_processed"],
     }
+
+
+class OrchestrateEmailRequest(BaseModel):
+    sender: str | None = None
+    recipient: str | None = None
+    subject: str | None = None
+    body: str | None = None
+    auth_results_header: str | None = None
+
+
+class ZeekIngestRequest(BaseModel):
+    lines: list[str]
+
+
+@router.post("/orchestrate")
+def run_bounded_orchestration(
+    payload: OrchestrateEmailRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    return orchestrate_email_investigation(
+        db=db,
+        organisation_id=current_user.organisation_id,
+        sender=payload.sender,
+        recipient=payload.recipient,
+        subject=payload.subject,
+        body=payload.body,
+        auth_results_header=payload.auth_results_header,
+    )
+
+
+@router.get("/comm-logs")
+def list_comm_logs(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    rows = (
+        db.query(AgentCommLog)
+        .filter(AgentCommLog.organisation_id == current_user.organisation_id)
+        .order_by(AgentCommLog.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    return [
+        {
+            "id": r.id,
+            "orchestration_id": r.orchestration_id,
+            "step_order": r.step_order,
+            "from_agent": r.from_agent,
+            "to_agent": r.to_agent,
+            "indicator_type": r.indicator_type,
+            "indicator_value": r.indicator_value,
+            "status": r.status,
+            "reason": r.reason,
+            "duration_ms": r.duration_ms,
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/collectors/status")
+def collector_status(current_user: User = Depends(get_current_user)) -> dict[str, Any]:
+    return get_collector_capabilities()
+
+
+@router.post("/collectors/scan-inbox")
+def collector_scan_inbox(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    return scan_inbox_directory(db=db, organisation_id=current_user.organisation_id)
+
+
+@router.post("/collectors/zeek")
+def collector_ingest_zeek(
+    payload: ZeekIngestRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    return ingest_zeek_lines(db=db, lines=payload.lines, organisation_id=current_user.organisation_id)

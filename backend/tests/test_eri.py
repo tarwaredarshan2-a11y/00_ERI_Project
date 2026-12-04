@@ -1,12 +1,13 @@
 """End-to-end backend tests for ERI specialist agents, coordinator, and API routes."""
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
@@ -14,8 +15,32 @@ if str(BACKEND_DIR) not in sys.path:
 
 os.environ["DATABASE_URL"] = "sqlite:///./test_eri.db"
 
-from app.database.session import engine  # noqa: E402
+from app.database.seed import seed_database  # noqa: E402
+from app.database.session import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
+
+
+class _ASGIClient:
+    """Synchronous wrapper over httpx.ASGITransport to avoid Starlette BlockingPortal hangs."""
+
+    def request(self, method: str, url: str, **kwargs) -> httpx.Response:
+        async def _send() -> httpx.Response:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://testserver",
+            ) as ac:
+                return await ac.request(method, url, **kwargs)
+
+        return asyncio.run(_send())
+
+    def get(self, url: str, **kwargs) -> httpx.Response:
+        return self.request("GET", url, **kwargs)
+
+    def post(self, url: str, **kwargs) -> httpx.Response:
+        return self.request("POST", url, **kwargs)
+
+    def patch(self, url: str, **kwargs) -> httpx.Response:
+        return self.request("PATCH", url, **kwargs)
 
 
 @pytest.fixture(scope="module")
@@ -23,14 +48,19 @@ def client():
     db_file = Path("test_eri.db")
     if db_file.exists():
         db_file.unlink()
-    with TestClient(app) as c:
-        yield c
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        seed_database(db)
+    finally:
+        db.close()
+    yield _ASGIClient()
     engine.dispose()
     if db_file.exists():
         db_file.unlink()
 
 
-def _auth_headers(client: TestClient) -> dict[str, str]:
+def _auth_headers(client: _ASGIClient) -> dict[str, str]:
     resp = client.post(
         "/api/auth/login",
         json={"email": "admin@eri-sec.local", "password": "ERI-Admin-2026!"},
@@ -40,7 +70,7 @@ def _auth_headers(client: TestClient) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_health_and_overview(client: TestClient) -> None:
+def test_health_and_overview(client: _ASGIClient) -> None:
     assert client.get("/health").json()["status"] == "ok"
     headers = _auth_headers(client)
     ov = client.get("/api/overview", headers=headers)
@@ -51,7 +81,7 @@ def test_health_and_overview(client: TestClient) -> None:
     assert len(data["recent_incidents"]) >= 1
 
 
-def test_incident_detail_and_export(client: TestClient) -> None:
+def test_incident_detail_and_export(client: _ASGIClient) -> None:
     headers = _auth_headers(client)
     res = client.get("/api/incidents/INC-2026-001", headers=headers)
     assert res.status_code == 200
@@ -64,7 +94,7 @@ def test_incident_detail_and_export(client: TestClient) -> None:
     assert "INC-2026-001" in exp.text
 
 
-def test_four_agents_and_cross_agent_correlation(client: TestClient) -> None:
+def test_four_agents_and_cross_agent_correlation(client: _ASGIClient) -> None:
     headers = _auth_headers(client)
 
     # 1. Email Agent detects BEC + suspicious URL domain
@@ -138,7 +168,7 @@ def test_four_agents_and_cross_agent_correlation(client: TestClient) -> None:
     assert len(graph["edges"]) > 0
 
 
-def test_email_validation_and_access_request_flow(client: TestClient) -> None:
+def test_email_validation_and_access_request_flow(client: _ASGIClient) -> None:
     # 1. Invalid email format is rejected
     bad_login = client.post("/api/auth/login", json={"email": "not-an-email", "password": "secret"})
     assert bad_login.status_code == 422

@@ -8,11 +8,19 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
+from app.coordinator.correlation import explain_incident_correlations
+from app.coordinator.risk import calculate_incident_risk
 from app.core.security import get_current_user
 from app.database.session import get_db
 from app.models.db_models import EvidenceRecord, IncidentRecord, User
 from app.schemas.finding import FindingSchema
-from app.schemas.incident import IncidentDetailOut, IncidentSummaryOut, IncidentUpdateRequest, TimelineEvent
+from app.schemas.incident import (
+    CorrelationExplanation,
+    IncidentDetailOut,
+    IncidentSummaryOut,
+    IncidentUpdateRequest,
+    TimelineEvent,
+)
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
@@ -42,7 +50,8 @@ def _to_finding(ev: EvidenceRecord) -> FindingSchema:
     )
 
 
-def _to_summary(i: IncidentRecord) -> IncidentSummaryOut:
+def _to_summary(i: IncidentRecord, ev_rows: list[EvidenceRecord] | None = None) -> IncidentSummaryOut:
+    risk = calculate_incident_risk(ev_rows or [], explicit_confidence=i.confidence)
     return IncidentSummaryOut(
         incident_id=i.incident_id,
         organisation_id=i.organisation_id,
@@ -51,6 +60,9 @@ def _to_summary(i: IncidentRecord) -> IncidentSummaryOut:
         severity=i.severity,
         confidence=i.confidence,
         confidence_method=i.confidence_method,
+        risk_score=risk["risk_score"],
+        risk_level=risk["risk_level"],
+        risk_breakdown=risk["risk_breakdown"],
         status=i.status,
         affected_entity=i.affected_entity,
         assigned_analyst=i.assigned_analyst,
@@ -154,8 +166,10 @@ def get_incident_detail(
             if val and val not in aggregated_entities[dst_key]:
                 aggregated_entities[dst_key].append(val)
 
+    explanations = [CorrelationExplanation(**item) for item in explain_incident_correlations(ev_rows)]
+
     return IncidentDetailOut(
-        **_to_summary(row).model_dump(),
+        **_to_summary(row, ev_rows).model_dump(),
         summary_what=row.summary_what,
         summary_why=row.summary_why,
         summary_assets=row.summary_assets,
@@ -163,6 +177,7 @@ def get_incident_detail(
         summary_uncertain=row.summary_uncertain,
         timeline=timeline,
         evidence=findings,
+        correlation_explanations=explanations,
         recommended_actions=json.loads(row.recommended_actions_json or "[]"),
         audit_history=json.loads(row.audit_history_json or "[]"),
         entities=aggregated_entities,

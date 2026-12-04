@@ -171,7 +171,7 @@ def build_correlation_graph(db: Session, incident_id: str | None = None) -> dict
         if node_id not in nodes:
             nodes[node_id] = {"id": node_id, "label": label, "kind": kind, "meta": meta or {}}
 
-    def add_edge(src: str, dst: str, label: str, link_kind: str) -> None:
+    def add_edge(src: str, dst: str, label: str, link_kind: str, reason: str = "") -> None:
         key = (src, dst, label)
         if key not in seen_edges and src != dst:
             seen_edges.add(key)
@@ -182,6 +182,7 @@ def build_correlation_graph(db: Session, incident_id: str | None = None) -> dict
                     "target": dst,
                     "label": label,
                     "link_kind": link_kind,
+                    "reason": reason or f"{label} ({link_kind})",
                 }
             )
 
@@ -210,25 +211,80 @@ def build_correlation_graph(db: Session, incident_id: str | None = None) -> dict
             add_node(f"device:{device}", str(device), "device", {"agent": r.agent_name})
 
         if sender and user:
-            add_edge(f"user:{sender}", f"user:{user}", "Sent to", "observed")
+            add_edge(f"user:{sender}", f"user:{user}", "Sent to", "observed", f"Direct email delivery observed in {r.finding_id}")
         if file_name and sender:
-            add_edge(f"file:{file_name}", f"user:{sender}", "Attached to", "observed")
+            add_edge(f"file:{file_name}", f"user:{sender}", "Attached to", "observed", f"Attachment observed in {r.finding_id}")
         if file_name and user:
-            add_edge(f"file:{file_name}", f"user:{user}", "Downloaded by", "inferred")
+            add_edge(f"file:{file_name}", f"user:{user}", "Downloaded by", "inferred", f"Inferred user-file association from {r.finding_id}")
         if file_name and domain:
-            add_edge(f"file:{file_name}", f"domain:{domain}", "Embedded URL", "observed")
+            add_edge(f"file:{file_name}", f"domain:{domain}", "Embedded URL", "observed", f"URL domain extracted from file in {r.finding_id}")
         if device and domain:
-            add_edge(f"device:{device}", f"domain:{domain}", "Connected to", "observed")
+            add_edge(f"device:{device}", f"domain:{domain}", "Connected to", "observed", f"Network connection observed in {r.finding_id}")
         if device and ip:
-            add_edge(f"device:{device}", f"ip:{ip}", "Connected to", "observed")
+            add_edge(f"device:{device}", f"ip:{ip}", "Connected to", "observed", f"IP flow observed in {r.finding_id}")
         if user and device:
-            add_edge(f"user:{user}", f"device:{device}", "Authenticated as", "observed")
+            add_edge(f"user:{user}", f"device:{device}", "Authenticated as", "observed", f"User session on device in {r.finding_id}")
         if r.incident_id:
             primary = user or file_name or domain or ip or device
             if primary:
                 prefix = (
                     "user" if primary == user else "file" if primary == file_name else "domain" if primary == domain else "ip" if primary == ip else "device"
                 )
-                add_edge(f"{prefix}:{primary}", f"inc:{r.incident_id}", "Observed on", "observed")
+                add_edge(f"{prefix}:{primary}", f"inc:{r.incident_id}", "Observed on", "observed", f"Finding {r.finding_id} ({r.agent_name}) linked to {r.incident_id}")
 
     return {"nodes": list(nodes.values()), "edges": edges}
+
+
+def explain_incident_correlations(evidence: list[EvidenceRecord]) -> list[dict[str, Any]]:
+    """Return structured, explainable reasons why findings in an incident are connected."""
+    explanations: list[dict[str, Any]] = []
+    seen_pairs: set[tuple[str, str, str]] = set()
+
+    for idx, left in enumerate(evidence):
+        left_keys = _extract_key_values(json.loads(left.entities_json or "{}"))
+        for right in evidence[idx + 1 :]:
+            right_keys = _extract_key_values(json.loads(right.entities_json or "{}"))
+            overlap = sorted(k for k in left_keys if k in right_keys and left_keys[k] == right_keys[k])
+            for key in overlap:
+                pair_id = (left.finding_id, right.finding_id, key)
+                if pair_id in seen_pairs:
+                    continue
+                seen_pairs.add(pair_id)
+                val = left_keys[key]
+                explanations.append(
+                    {
+                        "source_finding": left.finding_id,
+                        "target_finding": right.finding_id,
+                        "source_agent": left.agent_name,
+                        "target_agent": right.agent_name,
+                        "shared_entity_type": key,
+                        "shared_entity_value": val,
+                        "link_kind": "observed",
+                        "reason": (
+                            f"Exact {key} match ('{val}') observed in both "
+                            f"{left.finding_id} ({left.agent_name}) and {right.finding_id} ({right.agent_name})."
+                        ),
+                    }
+                )
+            if not overlap and left.agent_name != right.agent_name:
+                delta_hours = abs((right.event_time - left.event_time).total_seconds()) / 3600.0
+                if delta_hours <= 24.0:
+                    pair_id = (left.finding_id, right.finding_id, "temporal")
+                    if pair_id not in seen_pairs:
+                        seen_pairs.add(pair_id)
+                        explanations.append(
+                            {
+                                "source_finding": left.finding_id,
+                                "target_finding": right.finding_id,
+                                "source_agent": left.agent_name,
+                                "target_agent": right.agent_name,
+                                "shared_entity_type": "temporal_window",
+                                "shared_entity_value": f"{delta_hours:.1f}h",
+                                "link_kind": "inferred",
+                                "reason": (
+                                    f"Inferred temporal proximity ({delta_hours:.1f}h apart) within the same "
+                                    f"incident between {left.finding_id} and {right.finding_id}."
+                                ),
+                            }
+                        )
+    return explanations

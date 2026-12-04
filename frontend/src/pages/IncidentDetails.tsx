@@ -140,6 +140,97 @@ export const IncidentDetails: React.FC = () => {
         </div>
       </Card>
 
+      {/* Transparent Risk Assessment (Severity vs Confidence vs Risk) */}
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h3 className="text-[16px] font-semibold text-eri-text">
+            Transparent Risk Assessment
+          </h3>
+          <span className="font-mono text-[11px] text-eri-muted">
+            Severity ≠ Confidence ≠ Risk
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-3">
+          <div className="p-3.5 rounded-[8px] bg-eri-surface border border-eri-border">
+            <div className="text-[11px] font-semibold uppercase text-eri-muted">Severity (Impact)</div>
+            <div className="mt-1 flex items-center gap-2">
+              <SeverityBadge severity={incident.severity} />
+              <span className="font-mono text-[12px] text-eri-secondary">
+                Weight: {incident.risk_breakdown?.severity_weight ?? "—"}
+              </span>
+            </div>
+          </div>
+          <div className="p-3.5 rounded-[8px] bg-eri-surface border border-eri-border">
+            <div className="text-[11px] font-semibold uppercase text-eri-muted">
+              Confidence (Evidence Coverage)
+            </div>
+            <div className="mt-1 font-mono text-[18px] font-bold text-eri-text">
+              {incident.risk_breakdown?.confidence_pct ?? incident.confidence ?? "—"}%
+            </div>
+            <div className="text-[11px] text-eri-muted mt-0.5">{incident.confidence_method}</div>
+          </div>
+          <div className="p-3.5 rounded-[8px] bg-eri-surface border border-eri-border">
+            <div className="text-[11px] font-semibold uppercase text-eri-muted">
+              Calculated Risk Score
+            </div>
+            <div className="mt-1 flex items-center gap-2">
+              <span className="font-mono text-[20px] font-bold text-eri-blue-light">
+                {incident.risk_score ?? "—"} / 100
+              </span>
+              {incident.risk_level && <SeverityBadge severity={incident.risk_level} />}
+            </div>
+          </div>
+        </div>
+        {incident.risk_breakdown?.explanation && (
+          <div className="p-3 rounded-[8px] bg-eri-surface border border-eri-border text-[12px] text-eri-secondary space-y-1">
+            <div>{incident.risk_breakdown.explanation}</div>
+            {incident.risk_breakdown.formula && (
+              <div className="font-mono text-[11px] text-eri-muted">
+                Formula: {incident.risk_breakdown.formula}
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {/* Explainable Cross-Agent Correlations */}
+      {incident.correlation_explanations && incident.correlation_explanations.length > 0 && (
+        <Card>
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-[16px] font-semibold text-eri-text">
+              Why Events Are Connected (Explainable Correlation)
+            </h3>
+            <span className="text-[11px] font-mono text-eri-muted">
+              {incident.correlation_explanations.length} link(s)
+            </span>
+          </div>
+          <div className="space-y-2">
+            {incident.correlation_explanations.map((c, idx) => (
+              <div
+                key={`${c.source_finding}-${c.target_finding}-${idx}`}
+                className="p-3 rounded-[8px] bg-eri-surface border border-eri-border flex flex-wrap items-center justify-between gap-2 text-[12px]"
+              >
+                <div className="space-y-0.5">
+                  <div className="font-mono text-eri-text">
+                    {c.source_finding} ({c.source_agent}) ↔ {c.target_finding} ({c.target_agent})
+                  </div>
+                  <div className="text-eri-secondary">{c.reason}</div>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase ${
+                    c.link_kind === "observed"
+                      ? "bg-[#1E3A5F] text-[#93C5FD]"
+                      : "bg-[#422006] text-[#FCD34D]"
+                  }`}
+                >
+                  {c.link_kind}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {/* Section A: AI-Assisted Investigation Summary */}
       <Card>
         <div className="flex items-center justify-between mb-3">

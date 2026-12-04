@@ -11,13 +11,14 @@ ERI is a multi-agent cybersecurity investigation and decision-support platform d
 | Component | Status | Notes |
 | --- | --- | --- |
 | FastAPI Backend & Auth (PBKDF2 + HS256 JWT + Org Access Requests) | **Implemented** | `backend/app/main.py`, `backend/app/api/routes/auth.py` |
-| Email Security Agent (`.eml` parser, SPF/DKIM/DMARC/ARC, BEC rules) | **Implemented** | `backend/app/agents/email_agent/analyzer.py` |
+| Email Security Agent (`.eml` parser, reported vs. independent auth distinction, BEC) | **Implemented** | `backend/app/agents/email_agent/analyzer.py` |
 | File Security Agent (Quarantine, SHA-256, magic bytes, YARA patterns, URLs, ZIP) | **Implemented** | `backend/app/agents/file_agent/analyzer.py` |
 | Network Security Agent (DNS entropy/length, suspicious TLD/ports, flow volume) | **Implemented** | `backend/app/agents/network_agent/analyzer.py` |
 | Log Analysis Agent (Sigma-style process lineage, encoded PowerShell, auth sequences) | **Implemented** | `backend/app/agents/log_agent/analyzer.py` |
-| ERI Coordinator (Entity resolution, temporal correlation, incident creation, graph) | **Implemented** | `backend/app/coordinator/correlation.py` |
-| React + TypeScript Enterprise Dashboard (15 pages, Login visibility toggle, Access Requests) | **Implemented** | `frontend/src/pages/` |
-| ClamAV / Zeek Live Daemon / LLM RAG Extensions | **Planned / Optional** | Configurable via `.env` |
+| ERI Coordinator, Risk Engine & Bounded Orchestrator | **Implemented** | `backend/app/coordinator/correlation.py`, `risk.py`, `orchestrator.py` |
+| Level 2 Local Collectors (Drop-Folder Scanner, Zeek TSV Adapter) | **Implemented** | `backend/app/collectors/local_collectors.py` |
+| React + TypeScript Enterprise Dashboard (15 pages, Risk Breakdown, Comms Trace) | **Implemented** | `frontend/src/pages/` |
+| Live DNS/DKIM Crypto Verification, ClamAV, Live Zeek Daemon / LLM RAG | **Planned / Optional** | Documented in agent limitations |
 
 ---
 
@@ -140,10 +141,11 @@ ERI is **not** a replacement for a firewall or antivirus. It functions as an **i
 
 ```powershell
 cd backend
+.\.venv\Scripts\pytest.exe tests/test_core_logic.py -v
 .\.venv\Scripts\pytest.exe -v
 ```
 
-This runs end-to-end tests covering authentication, overview KPIs, incident detail & Markdown export, all four specialist agents, cross-agent correlation, and the correlation graph API.
+`tests/test_core_logic.py` verifies the Email Auth reported-vs-independent distinction, Transparent Risk Engine, Explainable Correlation, Bounded Orchestrator guardrails (validation, deduplication, max 3 indicators), Level 2 collectors/Zeek adapter, and Access Request approval flow. `tests/test_eri.py` runs full ASGI HTTP tests.
 
 ### 2. Build Frontend for Production
 

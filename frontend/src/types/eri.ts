@@ -64,6 +64,27 @@ export interface TimelineEvent {
   severity: string;
 }
 
+export interface CorrelationExplanation {
+  source_finding: string;
+  target_finding: string;
+  source_agent: string;
+  target_agent: string;
+  shared_entity_type: string;
+  shared_entity_value: string;
+  link_kind: "observed" | "inferred" | string;
+  reason: string;
+}
+
+export interface RiskBreakdown {
+  severity_weight?: number;
+  confidence_pct?: number;
+  confidence_factor?: number;
+  distinct_agents?: number;
+  multi_agent_bonus?: number;
+  formula?: string;
+  explanation?: string;
+}
+
 export interface IncidentSummary {
   incident_id: string;
   organisation_id: string;
@@ -72,6 +93,9 @@ export interface IncidentSummary {
   severity: Severity | string;
   confidence?: number | null;
   confidence_method: string;
+  risk_score?: number | null;
+  risk_level?: string;
+  risk_breakdown?: RiskBreakdown;
   status: string;
   affected_entity: string;
   assigned_analyst?: string | null;
@@ -88,6 +112,7 @@ export interface IncidentDetail extends IncidentSummary {
   summary_uncertain: string;
   timeline: TimelineEvent[];
   evidence: Finding[];
+  correlation_explanations?: CorrelationExplanation[];
   recommended_actions: RecommendedAction[];
   audit_history: AuditEntry[];
   entities: Record<string, string[]>;
