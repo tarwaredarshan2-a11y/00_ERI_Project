@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.agents.email_agent.analyzer import analyze_email
+from app.agents.file_agent.analyzer import analyze_file
 from app.agents.log_agent.analyzer import analyze_log_events
 from app.agents.network_agent.analyzer import analyze_network_events
 from app.coordinator.correlation import persist_finding_and_correlate
@@ -117,8 +118,77 @@ def orchestrate_email_investigation(
     )
     step += 1
 
+    # Stage 1b: Automatic Email -> File Agent Attachment Bytes Handoff
+    followup_findings: list[dict[str, Any]] = []
+    latest_incident_id = ev_email.incident_id
+    recipient_addr = email_res["email_details"].get("recipient", "")
+    for att_idx, att in enumerate(email_res.get("attachment_payloads", [])):
+        if att_idx >= MAX_FOLLOWUP_INDICATORS:
+            trace.append(
+                _record_comm(
+                    db,
+                    orch_id,
+                    organisation_id,
+                    step,
+                    "email_security",
+                    "file_security",
+                    "attachment",
+                    att["filename"],
+                    "skipped_limit",
+                    f"Attachment limit ({MAX_FOLLOWUP_INDICATORS}) reached; '{att['filename']}' skipped.",
+                )
+            )
+            step += 1
+            break
+        tf = time.monotonic()
+        try:
+            f_res = analyze_file(
+                filename=att["filename"],
+                content=att["content"],
+                organisation_id=organisation_id,
+                source_id=f"SRC-EMAIL-ATT-{orch_id}",
+            )
+            if recipient_addr:
+                f_res["finding"].entities["user"] = recipient_addr
+            if latest_incident_id and not f_res["finding"].incident_id:
+                f_res["finding"].incident_id = latest_incident_id
+            ev_file = persist_finding_and_correlate(db, f_res["finding"])
+            latest_incident_id = ev_file.incident_id or latest_incident_id
+            followup_findings.append(f_res["finding"].model_dump())
+            trace.append(
+                _record_comm(
+                    db,
+                    orch_id,
+                    organisation_id,
+                    step,
+                    "email_security",
+                    "file_security",
+                    "attachment",
+                    att["filename"],
+                    "completed",
+                    f"File Agent inspected attachment '{att['filename']}' -> {f_res['finding'].finding_id} (incident={ev_file.incident_id}).",
+                    int((time.monotonic() - tf) * 1000),
+                )
+            )
+        except Exception as exc:
+            trace.append(
+                _record_comm(
+                    db,
+                    orch_id,
+                    organisation_id,
+                    step,
+                    "email_security",
+                    "file_security",
+                    "attachment",
+                    att["filename"],
+                    "error",
+                    f"Attachment inspection failed: {exc}",
+                )
+            )
+        step += 1
+
     # Risk-based triggering gate
-    if email_finding.severity not in HIGH_RISK_SEVERITIES:
+    if email_finding.severity not in HIGH_RISK_SEVERITIES and not followup_findings:
         trace.append(
             _record_comm(
                 db,
@@ -138,7 +208,7 @@ def orchestrate_email_investigation(
             "orchestration_id": orch_id,
             "primary_finding": email_finding.model_dump(),
             "incident_id": ev_email.incident_id,
-            "followup_findings": [],
+            "followup_findings": followup_findings,
             "comm_trace": trace,
             "guardrails": {
                 "max_followup_indicators": MAX_FOLLOWUP_INDICATORS,
@@ -192,9 +262,6 @@ def orchestrate_email_investigation(
             step += 1
             continue
         valid_domains.append(dom)
-
-    followup_findings: list[dict[str, Any]] = []
-    latest_incident_id = ev_email.incident_id
 
     for idx, dom in enumerate(valid_domains):
         if time.monotonic() - started > MAX_ORCHESTRATION_SECONDS:

@@ -94,10 +94,32 @@ async def run_email_analysis(
         organisation_id=current_user.organisation_id,
     )
     ev = persist_finding_and_correlate(db, result["finding"])
+    attachment_findings: list[dict[str, Any]] = []
+    recipient_addr = result["email_details"].get("recipient", "")
+    for att in result.get("attachment_payloads", [])[:3]:
+        try:
+            f_res = analyze_file(
+                filename=att["filename"],
+                content=att["content"],
+                organisation_id=current_user.organisation_id,
+                source_id="SRC-EMAIL-ATTACHMENT",
+            )
+            if recipient_addr:
+                f_res["finding"].entities["user"] = recipient_addr
+            if ev.incident_id:
+                f_res["finding"].incident_id = ev.incident_id
+            ev_att = persist_finding_and_correlate(db, f_res["finding"])
+            if not ev.incident_id and ev_att.incident_id:
+                ev.incident_id = ev_att.incident_id
+            attachment_findings.append(f_res["finding"].model_dump())
+        except Exception:
+            pass
+
     return {
         "finding": result["finding"].model_dump(),
         "incident_id": ev.incident_id,
         "email_details": result["email_details"],
+        "attachment_findings": attachment_findings,
     }
 
 

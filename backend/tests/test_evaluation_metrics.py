@@ -132,3 +132,29 @@ def test_collector_heartbeat_ingest_and_graph_isolation(db) -> None:
     # Verify multi-tenant graph isolation: ORG-OTHER should see 0 nodes
     other_graph = build_correlation_graph(db, organisation_id="ORG-OTHER")
     assert len(other_graph["nodes"]) == 0
+
+
+def test_email_attachment_auto_handoff_and_combined_incident(db) -> None:
+    from email.message import EmailMessage
+    from app.coordinator.orchestrator import orchestrate_email_investigation
+    from app.models.db_models import EvidenceRecord
+
+    msg = EmailMessage()
+    msg["From"] = "billing@spoofed-vendor.xyz"
+    msg["To"] = "alice@acme-sme.local"
+    msg["Subject"] = "URGENT: Invoice attached"
+    msg["Authentication-Results"] = "spf=fail dkim=fail dmarc=fail"
+    msg.set_content("Please review the attached invoice and verify at https://evil-att-test.xyz/login")
+    msg.add_attachment(
+        b"%PDF-1.4\n/OpenAction /JavaScript\nhttps://evil-att-test.xyz/payload",
+        maintype="application",
+        subtype="pdf",
+        filename="invoice.pdf",
+    )
+
+    res = orchestrate_email_investigation(db=db, organisation_id="ORG-001", raw_eml=msg.as_bytes())
+    assert res["incident_id"] is not None
+    assert any(t["from_agent"] == "email_security" and t["to_agent"] == "file_security" and t["status"] == "completed" for t in res["comm_trace"])
+    inc_evidence = db.query(EvidenceRecord).filter(EvidenceRecord.incident_id == res["incident_id"]).all()
+    agents_in_incident = {e.agent_name for e in inc_evidence}
+    assert {"email_security", "file_security"}.issubset(agents_in_incident)

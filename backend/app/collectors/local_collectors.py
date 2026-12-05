@@ -13,7 +13,9 @@ import json
 import os
 import re
 import subprocess
+import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -29,6 +31,8 @@ from app.models.db_models import EvidenceRecord
 
 INBOX_DIR = (settings.quarantine_dir.parent / "collector_inbox").resolve()
 INBOX_DIR.mkdir(parents=True, exist_ok=True)
+MONITORED_DIR = settings.monitored_folder_path
+PARTIAL_EXTS = {".tmp", ".crdownload", ".part", ".partial"}
 
 LAST_RUN_SUMMARY: dict[str, Any] = {
     "last_run_at": None,
@@ -131,55 +135,81 @@ def poll_imap_inbox(db: Session, organisation_id: str, limit: int = 5) -> dict[s
         return {"status": "error", "processed_count": len(processed), "error": str(exc)}
 
 
+def _is_file_stable(path: Path) -> bool:
+    """Return True if file is not a partial download and its size is stable across 150ms."""
+    if path.suffix.lower() in PARTIAL_EXTS:
+        return False
+    try:
+        size1 = path.stat().st_size
+        time.sleep(0.15)
+        size2 = path.stat().st_size
+        return size1 == size2 and size1 > 0
+    except Exception:
+        return False
+
+
 def scan_inbox_directory(db: Session, organisation_id: str) -> dict[str, Any]:
-    """Scan collector_inbox/ for new .eml or binary files, deduplicating by SHA-256."""
+    """Scan collector_inbox/ and ERI-Monitored/ for finished files/.eml, deduplicating by SHA-256."""
     processed: list[dict[str, Any]] = []
     skipped_duplicates = 0
+    watch_dirs = [INBOX_DIR] if INBOX_DIR == MONITORED_DIR else [INBOX_DIR, MONITORED_DIR]
 
-    for entry in sorted(INBOX_DIR.iterdir()):
-        if not entry.is_file():
+    for folder in watch_dirs:
+        if not folder.exists():
             continue
-        raw = entry.read_bytes()
-        sha256 = hashlib.sha256(raw).hexdigest()
-        existing = (
-            db.query(EvidenceRecord)
-            .filter(
-                EvidenceRecord.organisation_id == organisation_id,
-                EvidenceRecord.hash_ref == sha256,
+        for entry in sorted(folder.iterdir()):
+            if not entry.is_file() or not _is_file_stable(entry):
+                continue
+            raw = entry.read_bytes()
+            sha256 = hashlib.sha256(raw).hexdigest()
+            existing = (
+                db.query(EvidenceRecord)
+                .filter(
+                    EvidenceRecord.organisation_id == organisation_id,
+                    EvidenceRecord.hash_ref == sha256,
+                )
+                .first()
             )
-            .first()
-        )
-        if existing:
-            skipped_duplicates += 1
-            continue
+            if existing:
+                skipped_duplicates += 1
+                continue
 
-        if entry.suffix.lower() == ".eml":
-            res = analyze_email(
-                raw_eml=raw,
-                organisation_id=organisation_id,
-                source_id="SRC-COLLECTOR-INBOX",
-            )
-            res["finding"].hash_ref = sha256
-        else:
-            res = analyze_file(
-                filename=entry.name,
-                content=raw,
-                organisation_id=organisation_id,
-                source_id="SRC-COLLECTOR-INBOX",
-            )
-        ev = persist_finding_and_correlate(db, res["finding"])
-        processed.append(
-            {
-                "filename": entry.name,
-                "finding_id": ev.finding_id,
-                "incident_id": ev.incident_id,
-                "severity": ev.severity,
-            }
-        )
+            if entry.suffix.lower() == ".eml":
+                orch = orchestrate_email_investigation(
+                    db=db,
+                    organisation_id=organisation_id,
+                    raw_eml=raw,
+                )
+                processed.append(
+                    {
+                        "filename": entry.name,
+                        "finding_id": orch["primary_finding"]["finding_id"],
+                        "incident_id": orch["incident_id"],
+                        "severity": orch["primary_finding"]["severity"],
+                        "attachments_scanned": len(orch["followup_findings"]),
+                    }
+                )
+            else:
+                res = analyze_file(
+                    filename=entry.name,
+                    content=raw,
+                    organisation_id=organisation_id,
+                    source_id=f"SRC-WATCHER-{folder.name}",
+                )
+                ev = persist_finding_and_correlate(db, res["finding"])
+                processed.append(
+                    {
+                        "filename": entry.name,
+                        "finding_id": ev.finding_id,
+                        "incident_id": ev.incident_id,
+                        "severity": ev.severity,
+                    }
+                )
 
     return {
         "status": "ok",
         "inbox_directory": str(INBOX_DIR),
+        "monitored_directory": str(MONITORED_DIR),
         "processed_count": len(processed),
         "skipped_duplicates": skipped_duplicates,
         "processed": processed,

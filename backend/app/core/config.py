@@ -36,7 +36,9 @@ class Settings:
     imap_folder: str = os.getenv("IMAP_FOLDER", "INBOX")
     auto_collector_enabled: bool = os.getenv("AUTO_COLLECTOR_ENABLED", "true").lower() == "true"
     auto_collector_interval_seconds: int = int(os.getenv("AUTO_COLLECTOR_INTERVAL_SECONDS", "30"))
+    monitored_folder_path: Path = Path(os.getenv("MONITORED_FOLDER_PATH", "./ERI-Monitored")).resolve()
 
 
 settings = Settings()
 settings.quarantine_dir.mkdir(parents=True, exist_ok=True)
+settings.monitored_folder_path.mkdir(parents=True, exist_ok=True)

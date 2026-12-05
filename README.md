@@ -301,7 +301,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/agents/orchestrat
 
 | Check / Module | Scope | Result | Notes |
 | --- | --- | --- | --- |
-| `pytest tests/test_core_logic.py tests/test_evaluation_metrics.py -v` | Core engines, OTP/Invites, Collectors, Graph Isolation + 18-case labeled benchmark | **9/9 Passed (`3.26s`)** | Synthetic labeled suite: Precision `1.0`, Recall `1.0`, F1 `1.0` across all 4 agents |
+| `pytest tests/test_core_logic.py tests/test_evaluation_metrics.py -v` | Core engines, OTP/Invites, Collectors, Email→File attachment handoff, Graph Isolation + 18-case labeled benchmark | **10/10 Passed (`3.44s`)** | Synthetic labeled suite: Precision `1.0`, Recall `1.0`, F1 `1.0` across all 4 agents |
 | `npm run build` (`tsc -b && vite build`) | All 15 React/TypeScript pages & API types | **Passed (0 errors)** | Production bundle built in `frontend/dist/` |
 | Standalone Endpoint Collector (`backend/collector/eri_collector.py`) | HTTP/HTTPS heartbeat + buffered host telemetry (`--once`) | **Implemented & Tested** | Never touches SQLite directly; buffers offline in `collector_buffer.json` |
 | External Dataset Benchmarks | Large public corpora (SpamAssassin, CIC-IDS2018, Atomic Red Team) | **Planned / TBD** | Next phase after synthetic suite |
@@ -333,7 +333,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/agents/orchestrat
 | Network Security Agent (7-step loop, 9 tools) | **Implemented & Tested** | Deterministic + optional Ollama `llama3.2` |
 | Log Analysis Agent (Sigma lineage & auth rules) | **Implemented** | Ingests JSON batches; native Sysmon/WinEvent planned |
 | Coordinator, Risk Engine & Bounded Orchestrator | **Implemented & Tested** | 24h entity correlation, `MAX_FOLLOWUP_INDICATORS = 3` |
-| Level 2 Autonomous Collectors (IMAP Poller, Drop-Folder, Netstat, WinEvent, Zeek) | **Implemented & Tested** | `backend/app/collectors/local_collectors.py` (background loop in `main.py`) |
+| Level 2 Autonomous Collectors (IMAP Poller, `ERI-Monitored` + `collector_inbox`, Netstat, WinEvent, Zeek) | **Implemented & Tested** | Stable-file check, SHA-256 dedup, automatic Email→File attachment handoff |
 | Multi-Tenant Graph Isolation & Replay Mode Tag | **Implemented (Graph)** / **Planned (Replay)** | `/api/correlation-graph` now scoped by `organisation_id`; zip-bomb 50MB limit added |
 | Standalone Endpoint Collector (`eri_collector.py`) | **Implemented & Tested** | HTTP heartbeat, buffered host telemetry, `--once` CLI mode |
 | Full Sysmon/ETW/eBPF & Scapy PCAP | **Planned (Level 3)** | Level 2 prototype uses `netstat` + accessible Windows Event Logs |

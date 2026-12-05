@@ -146,6 +146,7 @@ def analyze_email(
     """Perception -> Decision -> Action pipeline with 4-module weighted scoring."""
     now = datetime.now(timezone.utc)
     attachments: list[str] = []
+    attachment_payloads: list[dict[str, Any]] = []
     reply_to = ""
     has_dkim_signature_header = False
 
@@ -163,7 +164,11 @@ def analyze_email(
             for part in msg.walk():
                 disp = str(part.get_content_disposition() or "")
                 if disp == "attachment" and part.get_filename():
-                    attachments.append(part.get_filename())
+                    fname = part.get_filename()
+                    attachments.append(fname)
+                    raw_att = part.get_payload(decode=True)
+                    if isinstance(raw_att, (bytes, bytearray)) and len(attachment_payloads) < 5:
+                        attachment_payloads.append({"filename": fname, "content": bytes(raw_att)})
                 elif part.get_content_type() in ("text/plain", "text/html") and disp != "attachment":
                     try:
                         body_parts.append(part.get_content())
@@ -311,6 +316,7 @@ def analyze_email(
 
     return {
         "finding": finding,
+        "attachment_payloads": attachment_payloads,
         "email_details": {
             "sender": sender_addr,
             "recipient": recipient_addr,
