@@ -26,6 +26,7 @@ export const NetworkSecurity: React.FC = () => {
   const qc = useQueryClient();
   const [jsonInput, setJsonInput] = useState(SAMPLE_FLOW);
   const [error, setError] = useState<string | null>(null);
+  const [lastResult, setLastResult] = useState<Record<string, unknown> | null>(null);
 
   const { data: findings = [] } = useQuery({
     queryKey: ["evidence", "network_security"],
@@ -35,13 +36,14 @@ export const NetworkSecurity: React.FC = () => {
   const analyzeMutation = useMutation({
     mutationFn: async () => {
       const events = JSON.parse(jsonInput);
-      return apiFetch("/api/agents/network/analyze", {
+      return apiFetch<Record<string, unknown>>("/api/agents/network/analyze", {
         method: "POST",
         body: JSON.stringify({ events }),
       });
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       setError(null);
+      setLastResult(res);
       qc.invalidateQueries({ queryKey: ["evidence", "network_security"] });
       qc.invalidateQueries({ queryKey: ["overview"] });
     },
@@ -96,6 +98,31 @@ export const NetworkSecurity: React.FC = () => {
           {analyzeMutation.isPending ? "Analysing flows..." : "Analyse Network Events"}
         </Button>
       </Card>
+
+      {Boolean(lastResult?.investigation_trace) && (
+        <Card className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[16px] font-semibold">
+              7-Step Autonomous Investigation Trace
+            </h2>
+            <span className="font-mono text-[11px] text-eri-muted">
+              Mode: {String((lastResult?.soc_report as Record<string, unknown> | undefined)?.investigation_mode || "deterministic")}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-[12px]">
+            {((lastResult?.investigation_trace as { step: number; tool: string; observation: Record<string, unknown> }[]) || []).map((t) => (
+              <div key={t.step} className="p-3 rounded-[8px] bg-eri-surface border border-eri-border space-y-1">
+                <div className="font-mono font-semibold text-eri-blue-light">
+                  Step {t.step}: {t.tool}
+                </div>
+                <div className="text-eri-secondary break-words">
+                  {JSON.stringify(t.observation).slice(0, 140)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       <Card>
         <h2 className="text-[16px] font-semibold mb-3">Network Findings</h2>

@@ -190,7 +190,34 @@ export const EmailSecurity: React.FC = () => {
                   </div>
                 ))}
               </div>
-              <div className="p-3 rounded-[8px] bg-eri-surface border border-eri-border space-y-1">
+              <div className="p-3 rounded-[8px] bg-eri-surface border border-eri-border space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-eri-secondary">Weighted Risk Score:</span>{" "}
+                    <span className="font-mono font-bold text-eri-blue-light">
+                      {String(emailDetails.risk_score ?? "—")} / 100
+                    </span>{" "}
+                    <span className="font-mono text-[12px] text-eri-text">
+                      ({String(emailDetails.classification ?? "—")})
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-eri-card border border-eri-border font-mono text-[11px]">
+                    Action: {String(emailDetails.recommended_action ?? "ALLOW")}
+                  </span>
+                </div>
+                {Boolean(emailDetails.component_scores) && (
+                  <div className="grid grid-cols-4 gap-2 pt-1 text-[11px] font-mono">
+                    {Object.entries(emailDetails.component_scores as Record<string, number>).map(([k, v]) => (
+                      <div key={k} className="p-2 rounded bg-eri-card border border-eri-border">
+                        <div className="uppercase text-eri-muted">{k}</div>
+                        <div className="text-eri-text font-semibold">{v}/100</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="text-[11px] text-[#FCD34D]">
+                  Header Auth (SPF/DKIM/DMARC) is reported by upstream MTA, not independently verified via live DNS.
+                </div>
                 <div>
                   <span className="text-eri-secondary">BEC indicators:</span>{" "}
                   <span className="font-semibold">{String(emailDetails.bec_indicators)}</span>

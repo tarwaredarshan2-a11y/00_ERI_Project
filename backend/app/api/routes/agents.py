@@ -138,6 +138,8 @@ def run_network_analysis(
         "incident_id": ev.incident_id,
         "anomalies": result["anomalies"],
         "events_analysed": result["events_analysed"],
+        "investigation_trace": result.get("investigation_trace", []),
+        "soc_report": result.get("soc_report", {}),
     }
 
 

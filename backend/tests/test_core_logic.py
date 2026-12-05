@@ -53,7 +53,31 @@ def test_email_auth_distinguishes_reported_vs_independent() -> None:
     assert details["reported_auth_results"]["spf"] == "Fail"
     assert details["independent_verification"]["spf_dns_verified"] is False
     assert details["independent_verification"]["dkim_crypto_verified"] is False
+    assert details["risk_score"] >= 50
+    assert details["recommended_action"] in {"WARN", "QUARANTINE"}
+    assert set(details["component_scores"].keys()) == {"sender", "url", "content", "attachment"}
     assert any("reported, not independently cryptographically verified" in lim for lim in res["finding"].limitations)
+
+
+def test_network_7step_investigation_and_mitre_context() -> None:
+    from app.agents.network_agent.analyzer import MAX_STEPS, analyze_network_events
+
+    res = analyze_network_events(
+        events=[
+            {
+                "src_ip": "192.168.1.24",
+                "dst_ip": "185.220.101.7",
+                "dst_port": 4444,
+                "connections": 12,
+                "interval_seconds": 300,
+                "domain": "c2-beacon-test.xyz",
+                "bytes_out": 2048,
+            }
+        ]
+    )
+    assert len(res["investigation_trace"]) <= MAX_STEPS
+    assert res["soc_report"]["affected_host"] == "192.168.1.24"
+    assert len(res["soc_report"]["mitre_context"]) >= 1
 
 
 def test_transparent_risk_and_correlation_explanations(db) -> None:

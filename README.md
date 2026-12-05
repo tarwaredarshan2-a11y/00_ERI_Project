@@ -11,9 +11,9 @@ ERI is a multi-agent cybersecurity investigation and decision-support platform d
 | Component | Status | Notes |
 | --- | --- | --- |
 | FastAPI Backend & Auth (PBKDF2 + HS256 JWT + Org Access Requests) | **Implemented** | `backend/app/main.py`, `backend/app/api/routes/auth.py` |
-| Email Security Agent (`.eml` parser, reported vs. independent auth distinction, BEC) | **Implemented** | `backend/app/agents/email_agent/analyzer.py` |
+| Email Security Agent (3-pillar 4-module weighted scoring, reported vs. independent auth) | **Implemented** | `backend/app/agents/email_agent/analyzer.py` |
 | File Security Agent (Quarantine, SHA-256, magic bytes, YARA patterns, URLs, ZIP) | **Implemented** | `backend/app/agents/file_agent/analyzer.py` |
-| Network Security Agent (DNS entropy/length, suspicious TLD/ports, flow volume) | **Implemented** | `backend/app/agents/network_agent/analyzer.py` |
+| Network Security Agent (7-step investigation loop, 9 tools, MITRE ATT&CK, optional Ollama) | **Implemented** | `backend/app/agents/network_agent/analyzer.py` |
 | Log Analysis Agent (Sigma-style process lineage, encoded PowerShell, auth sequences) | **Implemented** | `backend/app/agents/log_agent/analyzer.py` |
 | ERI Coordinator, Risk Engine & Bounded Orchestrator | **Implemented** | `backend/app/coordinator/correlation.py`, `risk.py`, `orchestrator.py` |
 | Level 2 Local Collectors (Drop-Folder Scanner, Zeek TSV Adapter) | **Implemented** | `backend/app/collectors/local_collectors.py` |
