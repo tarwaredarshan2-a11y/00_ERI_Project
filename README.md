@@ -8,6 +8,8 @@
 
 **ERI (Evidence-Based Risk Intelligence)** — A local, 4-agent cybersecurity triage and investigation platform that correlates **Email**, **File**, **Network**, and **Endpoint Log** evidence into explainable, risk-scored incident reports.
 
+> **Presentation & Audit Docs:** See [VIVA_AND_PRESENTATION_GUIDE.md](VIVA_AND_PRESENTATION_GUIDE.md) for the complete viva Q&A and demo script, and [PROJECT_AUDIT.md](PROJECT_AUDIT.md) / [PROPOSED_UNIFIED_ARCHITECTURE.md](PROPOSED_UNIFIED_ARCHITECTURE.md) for the Phase 1 engineering audit.
+
 ---
 
 ## Why Multi-Agent & Local?
