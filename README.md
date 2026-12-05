@@ -8,7 +8,7 @@
 
 **ERI (Evidence-Based Risk Intelligence)** — A local, 4-agent cybersecurity triage and investigation platform that correlates **Email**, **File**, **Network**, and **Endpoint Log** evidence into explainable, risk-scored incident reports.
 
-> **Presentation & Audit Docs:** See [DEMO_AND_PRESENTATION_STEPS.md](DEMO_AND_PRESENTATION_STEPS.md) for the step-by-step VS Code live demo script, [VIVA_AND_PRESENTATION_GUIDE.md](VIVA_AND_PRESENTATION_GUIDE.md) for viva Q&A, and [PROJECT_AUDIT.md](PROJECT_AUDIT.md) / [PROPOSED_UNIFIED_ARCHITECTURE.md](PROPOSED_UNIFIED_ARCHITECTURE.md) for the Phase 1 engineering audit.
+> **Presentation & Viva Docs:** See [DEMO_AND_PRESENTATION_STEPS.md](DEMO_AND_PRESENTATION_STEPS.md) for the step-by-step VS Code live demo & speaker script, and [VIVA_AND_PRESENTATION_GUIDE.md](VIVA_AND_PRESENTATION_GUIDE.md) for the technical deep-dive and viva Q&A.
 
 ---
 
@@ -321,6 +321,25 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/agents/orchestrat
 | Malware prevention | Limited | Yes | Integrations | Static file triage (no execution) |
 | Cross-source correlation | Limited | Limited | Yes | **Core functionality** |
 | Observed vs. Inferred graph | No | No | Some | **Core functionality** |
+
+### Implementation Status Matrix & 7-Phase Roadmap
+
+| Component | Status | Notes |
+| --- | --- | --- |
+| Core Backend, Auth, Email OTP & Admin Invites | **Implemented & Tested** | `auth.py`, `security.py`, `test_core_logic.py` (7/7 passing) |
+| Email Security Agent (3-pillar, 4-module scoring) | **Implemented & Tested** | Reported vs. independent auth distinction |
+| File Security Agent (Quarantine, SHA-256, Magic, YARA) | **Implemented** | Missing PyMuPDF, oletools, zip-bomb depth limits |
+| Network Security Agent (7-step loop, 9 tools) | **Implemented & Tested** | Deterministic + optional Ollama `llama3.2` |
+| Log Analysis Agent (Sigma lineage & auth rules) | **Implemented** | Ingests JSON batches; native Sysmon/WinEvent planned |
+| Coordinator, Risk Engine & Bounded Orchestrator | **Implemented & Tested** | 24h entity correlation, `MAX_FOLLOWUP_INDICATORS = 3` |
+| Level 2 Collectors (`collector_inbox/`, Zeek TSV) | **Implemented & Tested** | Drop-folder scanner + Zeek adapter |
+| Multi-Tenant Graph Isolation & Replay Mode Tag | **Partially Implemented** | `/api/correlation-graph` needs `organisation_id` filter; `live`/`replay` tag planned |
+| Windows Endpoint Collector (USB/Sysmon/Folder) & Scapy PCAP | **Planned (Phases 2–7)** | Standalone authenticated collector & PCAP parser |
+| Inline Packet Blocking / Kernel EDR Driver | **Out of Scope (Level 3)** | ERI is a Level 2 post-event triage & correlation layer |
+
+- **Phase 2 (Unified Backend & Contracts):** Enforce `organisation_id` filter on `/api/correlation-graph`, add `EventSchema`, `mode` (`live`/`replay`), and `networks`/`data_usage` tables.
+- **Phase 3–4 (Agents & Coordinator):** Email attachment SHA-256 handoff to File Agent, archive decompression-bomb limits, Scapy PCAP upload, and cross-channel file-movement correlation.
+- **Phase 5–7 (Collector, UI & Benchmarks):** Standalone Windows Endpoint Collector (`eri_collector.py`), Network Management & File Activity UI pages, and formal dataset benchmarking.
 
 ---
 
