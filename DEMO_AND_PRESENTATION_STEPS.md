@@ -11,10 +11,10 @@ Use this guide during your final presentation. For **every screen and step**, yo
    ```powershell
    Remove-Item -ErrorAction SilentlyContinue backend\eri.db
    ```
-3. Run the automated verification suite in VS Code Terminal so you can show `7/7 passed`:
+3. Run the automated verification suite in VS Code Terminal so you can show `10/10 passed` + labeled benchmark metrics:
    ```powershell
    cd backend
-   .\.venv\Scripts\pytest.exe tests/test_core_logic.py -v
+   .\.venv\Scripts\pytest.exe tests/test_core_logic.py tests/test_evaluation_metrics.py -v -s
    ```
 
 ---
@@ -74,11 +74,11 @@ Open **`http://localhost:5173`** in your browser.
 ## Step 4: Walk Through the 4 Specialist Agents in Working Sequence
 
 ### 4.1 Email Security Agent (`/agents/email`)
-- **What to Click:** Submit the pre-filled suspicious invoice email (or upload a `.eml` file) and click **Analyse Email**.
-- **What to Point Out:** `Sender`, `URL`, `Content`, `Attachment` module scores, Weighted Risk Score, `QUARANTINE` recommendation, and the amber notice on header-reported vs. unverified DNS auth.
+- **What to Click:** Submit the pre-filled suspicious invoice email (or upload a `.eml` file with an attachment) and click **Analyse Email**.
+- **What to Point Out:** `Sender`, `URL`, `Content`, `Attachment` module scores, Weighted Risk Score, `QUARANTINE` recommendation, automatic Email→File attachment handoff, and the amber notice on header-reported vs. unverified DNS auth.
 
 > **What to Speak:**
-> *"Attack investigations usually start at the inbox. Our Email Security Agent follows a three-pillar Perception, Decision, and Action architecture with four independent scoring modules: Sender, URL, Content, and Attachment. Notice two important engineering details: first, if an executable attachment is present, a safeguard prevents low text scores from diluting the risk; second, ERI explicitly states that `Authentication-Results` headers are reported by the upstream mail server and not cryptographically verified via live DNS in offline mode."*
+> *"Attack investigations usually start at the inbox. Our Email Security Agent follows a three-pillar Perception, Decision, and Action architecture with four independent scoring modules: Sender, URL, Content, and Attachment. When an `.eml` has attachments, ERI automatically extracts their bytes and hands them to the File Agent so both findings merge into one incident. Notice also that ERI explicitly states `Authentication-Results` headers are reported by the upstream mail server and not cryptographically verified via live DNS in offline mode."*
 
 ### 4.2 File Security Agent (`/agents/file`)
 - **What to Click:** Upload any test file (e.g., a `.pdf` or `.txt`) and click **Inspect File**.
@@ -107,10 +107,10 @@ Open **`http://localhost:5173`** in your browser.
 ### What to Click
 1. Open **Agent Management** (`/agents/manage`).
 2. Click **"Run Bounded Pipeline Test"**.
-3. Scroll through the **Bounded Agent Communication & Orchestration Trace** table and **Level 2 Local Telemetry Collectors** below.
+3. Scroll to **Level 2 Autonomous Telemetry Collectors** and click **"Run All Live Collectors Now"** (or show `backend/ERI-Monitored/` and `python backend/collector/eri_collector.py --once`).
 
 > **What to Speak:**
-> *"A major risk in multi-agent systems is uncontrolled cascading—for example, if an email contains 30 URLs, should it trigger 30 network scans? No. Our Bounded Orchestrator validates indicators, removes duplicates (`deduplicated`), ignores internal domains (`skipped_invalid`), gates on medium-or-higher risk, and enforces a strict cap of 3 follow-up indicators (`skipped_limit`) and a 5-second timeout, logging every step in `AgentCommLog`. Below that, our Level 2 local collectors support drop-folder `.eml`/file scanning and Zeek log ingestion with clear scope boundaries."*
+> *"A major risk in multi-agent systems is uncontrolled cascading—for example, if an email contains 30 URLs, should it trigger 30 network scans? No. Our Bounded Orchestrator validates indicators, removes duplicates (`deduplicated`), ignores internal domains (`skipped_invalid`), gates on medium-or-higher risk, and enforces a strict cap of 3 follow-up indicators (`skipped_limit`) and a 5-second timeout, logging every step in `AgentCommLog`. Below that, our Level 2 Autonomous Collectors run every 30 seconds across four sources: an IMAP live email poller, a stable-file watcher on `ERI-Monitored/`, a host `netstat` socket snapshot, and Windows Event Logs—plus our standalone `eri_collector.py` endpoint script that buffers offline and streams over HTTP."*
 
 ---
 
@@ -135,6 +135,14 @@ Open **`http://localhost:5173`** in your browser.
 
 > **What to Speak:**
 > *"Finally, in the Correlation Explorer, analysts can visually trace users, files, domains, IPs, and devices. Solid blue lines represent directly observed relationships, while dashed amber lines represent inferred links, with full provenance shown on the right."*
+
+---
+
+## Step 8: Optional Supporting Pages (If Examiners Ask)
+
+- **`/reports` (Reports & Analytics):** Show live severity/status/agent charts and click **Export CSV**. *"All analytics are aggregated directly from SQLite/PostgreSQL."*
+- **`/integrations` (Integrations):** Show connector permissions and status toggles. *"Connector toggles manage configuration state, while active Level 2 ingestion runs through `local_collectors.py` and `eri_collector.py`."*
+- **`/settings` (System Settings):** Show retention days, max upload MB, and human-approval policy toggles.
 
 ---
 

@@ -37,11 +37,11 @@ sequenceDiagram
 ```
 
 ### How One Attack Connects Across All 4 Agents
-1. **Stage 1 — Email (`email_security`):** Detects `spf=fail dkim=fail dmarc=fail`, urgency/wire-transfer language, and extracts `https://evil-domain.xyz/login`.
-2. **Stage 2 — File (`file_security`):** Quarantines `invoice.pdf` safely, computes `SHA-256`, detects magic-byte mismatch or `/JavaScript` `/OpenAction`, and extracts `evil-domain.xyz`.
+1. **Stage 1 — Email (`email_security`):** Detects `spf=fail dkim=fail dmarc=fail`, urgency/wire-transfer language, extracts `https://evil-domain.xyz/login`, and **automatically extracts attachment bytes** for the File Agent.
+2. **Stage 2 — File (`file_security`):** Automatically inspects the email attachment (or any file arriving in `ERI-Monitored/` / `collector_inbox/`), quarantines it safely, computes `SHA-256`, detects magic-byte mismatch or `/JavaScript` `/OpenAction`, checks `50 MB` zip-bomb limits, and extracts `evil-domain.xyz`.
 3. **Stage 3 — Network (`network_security`):** Investigates `evil-domain.xyz` / C2 port `4444` / beaconing via its 7-step loop and attaches MITRE ATT&CK context (`T1071.001`, `T1046`).
-4. **Stage 4 — Endpoint Log (`log_analysis`):** Detects `winword.exe -> powershell.exe -EncodedCommand ...` on `WS-ACME-09` for the same recipient user.
-5. **Stage 5 — Coordinator (`correlation.py` & `risk.py`):** Matches shared entities (`domain`, `user`, `file_hash`, `ip`, `device`), builds the **Observed vs. Inferred** graph, and computes **Severity**, **Confidence**, and **Risk Score**.
+4. **Stage 4 — Endpoint Log (`log_analysis`):** Detects `winword.exe -> powershell.exe -EncodedCommand ...` on `WS-ACME-09` for the same recipient user (or receives host events from `eri_collector.py`).
+5. **Stage 5 — Coordinator (`correlation.py` & `risk.py`):** Matches shared entities (`domain`, `user`, `file_hash`, `ip`, `device`), builds the **Observed vs. Inferred** graph (strictly isolated per `organisation_id`), and computes **Severity**, **Confidence**, and **Risk Score**.
 
 ---
 
@@ -105,4 +105,16 @@ sequenceDiagram
 3. **Slide 3 — Live Demo (Auth & Multi-Org):** Show `/login` (email validation + password toggle) and `/request-access` → approve in `/users-devices`.
 4. **Slide 4 — Live Demo (Agents & Bounded Pipeline):** Run `/agents/manage` → **Run Bounded Pipeline Test** to show `AgentCommLog` guardrails, then show `/agents/email` (4-module score) and `/agents/network` (7-step trace).
 5. **Slide 5 — Live Demo (Incident Investigation & Graph):** Open `/incidents/INC-2026-001` to show **Transparent Risk Assessment**, **Why Events Are Connected**, and `/correlations` (**Observed vs. Inferred** graph).
-6. **Slide 6 — Verification, Limitations & Future Work:** Show `pytest tests/test_core_logic.py -v` (6/6 passed), honest Level 2 limitations, and Phase 2–7 roadmap.
+6. **Slide 6 — Verification, Limitations & Future Work:** Show `pytest tests/test_core_logic.py tests/test_evaluation_metrics.py -v` (10/10 passed, Precision/Recall/F1 = 1.0 on 18-case synthetic suite), honest Level 2 limitations, and Level 3 roadmap.
+
+---
+
+## 6. Quick Page-by-Page Viva Reference (All 15 Pages)
+
+- **`/login` & `/request-access`:** Email regex validation, show/hide password toggle, 6-digit Email OTP verification (SMTP or local dev preview), and org/department approval gate.
+- **`/` (Overview) & `/reports` (Reports):** Live DB-backed KPIs, `24h`/`7d`/`30d` activity buckets, severity/status distributions, and CSV report export.
+- **`/incidents` & `/incidents/:id`:** Multi-filter incident queue, Transparent Risk Assessment (`Severity != Confidence != Risk`), Why Events Are Connected (`observed` vs `inferred`), human-in-the-loop action approval, and Markdown export.
+- **`/agents/email`, `/agents/file`, `/agents/network`, `/agents/log`:** Specialist analysis pages in attack sequence, plus automatic Email→File attachment handoff.
+- **`/agents/manage`:** Agent health, Bounded Orchestrator trace (`AgentCommLog`), and Level 2 Autonomous Collectors (`IMAP`, `ERI-Monitored/`, `netstat`, `WinEvent`, plus `eri_collector.py`).
+- **`/correlations`:** Org-isolated React Flow graph distinguishing solid (`observed`) vs. dashed (`inferred`) edges with Relationship Provenance.
+- **`/users-devices`, `/integrations`, `/settings`:** Admin Email Allowlist Invites, Pending Request approval, Revoke/Restore user access, 30 monitored endpoints + `eri_collector.py` heartbeats, and retention/upload policy settings.

@@ -217,6 +217,30 @@ Every specialist agent returns a Pydantic-validated `FindingSchema` payload (`ba
 
 ---
 
+## Complete 15-Page Dashboard & Feature Guide
+
+Every page in the React + TypeScript frontend (`frontend/src/pages/`) is backed by authenticated FastAPI endpoints and live SQLite/PostgreSQL persistence:
+
+| # | Route | Page | Detailed Features & Backend Integration |
+| --- | --- | --- | --- |
+| 1 | `/login` | **Login** (`Login.tsx`) | Client + server regex email validation, **Show/Hide Password** toggle (`Eye`/`EyeOff`), PBKDF2 + HS256 JWT authentication (`POST /api/auth/login`), clear `403` feedback for pending/rejected access requests, and link to `/request-access`. |
+| 2 | `/request-access` | **Request Access** (`RequestAccess.tsx`) | Two modes: **Join Existing Organisation** (lists orgs via `GET /api/auth/organisations`) or **Create New Organisation/Department** (`POST /api/auth/request-access`). Includes **6-digit Email OTP Verification** (`POST /api/auth/verify-otp`) via SMTP or honest `local_dev_preview` mode. |
+| 3 | `/` | **Overview Dashboard** (`Overview.tsx`) | Live KPI cards (Total Agents, Monitored Endpoints, Open Incidents, High/Critical Findings), timestamp-bucketed **Security Activity** chart (`24h`/`7d`/`30d`), **Agent Health** telemetry, and **Recent Incidents** (`GET /api/overview`). |
+| 4 | `/incidents` | **Incidents List** (`Incidents.tsx`) | Searchable, filterable incident queue (`q`, `severity`, `status`, `agent`) scoped by `organisation_id` (`GET /api/incidents`), showing Risk Score, Coverage Confidence, affected entity, and involved agents. |
+| 5 | `/incidents/:id` | **Incident Investigation** (`IncidentDetails.tsx`) | **Transparent Risk Assessment** card (`Severity` vs `Confidence` vs `Risk Score` + formula), **Why Events Are Connected** (`observed` vs `inferred`), **AI-Assisted Summary** (What/Why/Assets/Confirmed/Uncertain), **4-Agent Evidence Tabs**, clickable **Timeline**, **Human-in-the-Loop Action Approval** (`PATCH /api/incidents/{id}`), and **Markdown Report Export** (`GET /api/incidents/{id}/export`). |
+| 6 | `/agents/email` | **Email Security** (`EmailSecurity.tsx`) | Upload `.eml` or submit email fields (`POST /api/agents/email/analyze`). Displays `Sender`, `URL`, `Content`, and `Attachment` component scores (`0–100`), Weighted Risk Score, `ALLOW`/`WARN`/`QUARANTINE` verdict, automatic Email→File attachment scan results, and explicit **reported vs. unverified DNS** auth notice. |
+| 7 | `/agents/file` | **File Security** (`FileSecurity.tsx`) | Upload binary/document samples (`POST /api/agents/file/analyze`). Quarantines with UUID filename (never executed), computes **SHA-256**, checks magic-byte vs. extension mismatch, runs YARA-style rules + `50 MB` zip-bomb check, and extracts embedded URLs. |
+| 8 | `/agents/network` | **Network Security** (`NetworkSecurity.tsx`) | Ingest JSON flow/DNS events (`POST /api/agents/network/analyze`). Displays the **7-Step Autonomous Investigation Trace** across 9 tools, MITRE ATT&CK context (`T1046`, `T1071.001`, `T1041`), and deterministic vs. optional Ollama (`llama3.2`) mode. |
+| 9 | `/agents/log` | **Log Analysis** (`LogAnalysis.tsx`) | Ingest endpoint process/auth JSON logs (`POST /api/agents/log/analyze`). Detects Office/PDF child processes, obfuscated PowerShell, privilege escalation, and temporal failed-then-success auth sequences. |
+| 10 | `/agents/manage` | **Agent Management** (`AgentManagement.tsx`) | Live agent health cards (`GET /api/agents`), **Bounded Agent Communication & Orchestration Trace** (`POST /api/agents/orchestrate` + `GET /api/agents/comm-logs`), and **Level 2 Autonomous Telemetry Collectors** (`IMAP`, `ERI-Monitored` + `collector_inbox/`, `netstat`, `WinEvent`) with **"Run All Live Collectors Now"** (`POST /api/agents/collectors/run-all`). |
+| 11 | `/correlations` | **Correlation Explorer** (`CorrelationExplorer.tsx`) | Interactive React Flow entity graph (`GET /api/correlation-graph`, org-isolated) distinguishing **observed** (solid blue) vs. **inferred** (dashed amber) links, node metadata inspector, and **Relationship Provenance** list. |
+| 12 | `/reports` | **Reports & Analytics** (`Reports.tsx`) | Live incident/finding totals, severity & status distribution charts, per-agent finding counts (`GET /api/reports`), and one-click **CSV Export** (`GET /api/reports/export.csv`). |
+| 13 | `/integrations` | **Integrations** (`Integrations.tsx`) | Lists configured data sources and connector permissions (`GET /api/integrations`) with status toggles (`POST /api/integrations/{id}/toggle`). *(Note: connector toggles update DB state; active Level 2 collection is handled by `local_collectors.py` and `eri_collector.py`.)* |
+| 14 | `/users-devices` | **Users & Devices** (`UsersDevices.tsx`) | Admin **Allowed Email Invites** (`POST/DELETE /api/auth/invites`), **Pending Access Requests** with OTP verification badge & Approve/Reject (`POST /api/auth/access-requests/{id}/decision`), **Organisational Users** with **Revoke/Restore** website access (`PATCH /api/auth/users/{id}/access`), and **Monitored Endpoints** inventory (`GET /api/devices`). |
+| 15 | `/settings` | **System Settings** (`Settings.tsx`) | Manage organisation name, domain, evidence retention days, human-approval requirement, max upload size (`MB`), and critical-alert notifications (`GET/PATCH /api/settings`). |
+
+---
+
 ## Prerequisites & Copy-Paste Installation
 
 - **OS:** Windows 10/11, Linux, or macOS
