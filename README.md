@@ -4,9 +4,19 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](#team--license)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](#scope-safety--limitations)
 
 **ERI (Evidence-Based Risk Intelligence)** — A local, 4-agent cybersecurity triage and investigation platform that correlates **Email**, **File**, **Network**, and **Endpoint Log** evidence into explainable, risk-scored incident reports.
+
+---
+
+## Why Multi-Agent & Local?
+
+| Approach | Limitation | How ERI Solves It |
+| --- | --- | --- |
+| **Single-Tool / Deterministic Only** | Isolated alerts per domain; misses multi-stage chains across email, files, network, and host logs. | Combines 4 specialist analyzers with cross-domain entity correlation and optional local LLM (`llama3.2`) investigation. |
+| **Single Monolithic LLM** | Context-window overflow, hallucinated verdicts, and no structured provenance on consumer hardware. | Splits telemetry into 4 specialist agents emitting strict Pydantic `FindingSchema` contracts before Coordinator correlation. |
+| **Cloud AI SOC Tools** | High enterprise cost and privacy risk from uploading internal emails, files, and endpoint logs to external APIs. | Runs 100% locally (FastAPI + SQLite + optional local Ollama), keeping all telemetry on-premise. |
 
 ---
 
@@ -44,6 +54,7 @@ flowchart TD
 Modern cyber incidents span multiple channels—an email delivers a malicious attachment or phishing link, the host contacts a C2 domain, and an endpoint process executes—yet standalone tools only emit isolated alerts. **ERI** solves this by functioning as an **explainable evidence-correlation and investigation layer** above firewalls and antivirus tools.
 
 ### Key Implemented Features
+
 - **Sequential 4-Agent Triage Pipeline:** Analyses `.eml`/email payloads (4-module weighted scoring), binary files (SHA-256 + magic-byte + YARA-style regexes), network flows (bounded 7-step investigation loop with 9 tools), and endpoint logs (Sigma-style process lineage & temporal auth sequences).
 - **Evidence Provenance:** Every finding carries `finding_id`, `evidence_id`, `source_id`, `method`, `hash_ref`, `raw_excerpt`, and explicit `limitations`.
 - **Explainable Correlation & Investigation Graph:** Links findings across shared `domain`, `file_hash`, `user`, `ip`, and `device` entities within 24 hours, distinguishing **observed** (solid) from **inferred** (dashed) relationships.
@@ -55,12 +66,12 @@ Modern cyber incidents span multiple channels—an email delivers a malicious at
 
 ## Tech Stack & Project Structure
 
-| Layer | Technologies |
-| --- | --- |
-| **Backend API** | Python 3.11+, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2.0, SQLite (`eri.db`) / PostgreSQL |
-| **Frontend UI** | React 18, TypeScript 5.6, Vite, Tailwind CSS, TanStack Query, React Flow (`@xyflow/react`), Recharts, Lucide Icons |
+| Layer                        | Technologies                                                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **Backend API**        | Python 3.11+, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2.0, SQLite (`eri.db`) / PostgreSQL                           |
+| **Frontend UI**        | React 18, TypeScript 5.6, Vite, Tailwind CSS, TanStack Query, React Flow (`@xyflow/react`), Recharts, Lucide Icons    |
 | **Optional Local LLM** | Ollama (`llama3.2`) for Network Agent tool-selection mode (`ERI_USE_OLLAMA=true`, falls back to deterministic mode) |
-| **Testing** | Pytest, `httpx` (`ASGITransport`), `tsc -b` |
+| **Testing**            | Pytest, `httpx` (`ASGITransport`), `tsc -b`                                                                       |
 
 ```text
 00_ERI_Project/
@@ -101,21 +112,28 @@ Modern cyber incidents span multiple channels—an email delivers a malicious at
 All four specialist agents emit the **same normalised `FindingSchema`** (`backend/app/schemas/finding.py`) so the Coordinator can correlate them seamlessly.
 
 ### 1. Email Security Agent (`backend/app/agents/email_agent/analyzer.py`)
+
 - **Role in Sequence:** First line of triage—inspects incoming `.eml` files or email fields before links are clicked or attachments are opened.
 - **Theoretical Basis:** RFC 5322 (Message Format), RFC 2045 (MIME), RFC 7208/6376/7489 (SPF/DKIM/DMARC concepts), lexical URL analysis, and social-engineering heuristics.
 - **Three-Pillar Pipeline (`Perception → Decision → Action`):**
   1. **Perception:** Extracts `From`, `To`, `Reply-To`, `Subject`, `Body`, `Authentication-Results`, `DKIM-Signature` presence, URLs, and attachments.
   2. **Four Independent Scoring Modules (`0–100` each):**
+
      - **Sender (`S`):** Invalid format (+30), suspicious keywords (+25), `>=2` hyphens (+15), domain > 30 chars (+10), `Reply-To` mismatch (+20), plus reported `SPF` (+15) / `DKIM` (+25) / `DMARC` (+25) failures.
      - **URL (`U`):** HTTP (+15), phishing keywords (+15), `>=2` hyphens (+15), IPv4 host (+25), URL shorteners (`bit.ly`, `tinyurl.com`, `t.co`, `goo.gl`, `is.gd`, `ow.ly`) (+20), `@` obfuscation (+20).
      - **Content (`C`):** Credential requests (+30), urgency (+20), threats (+20), financial requests (+20), verification requests (+15).
      - **Attachment (`A`):** Executables (`.exe`, `.ps1`, `.vbs`, etc.) (+60), macro-enabled Office (`.docm`, `.xlsm`, `.pptm`) (+40), archives (+20), double extensions (+30), suspicious filename keywords (+10).
   3. **Decision & Safeguard:**
-     $$R_b = 0.20S + 0.25U + 0.35C + 0.20A, \qquad R = \min(100, \operatorname{round}(R_b) + B)$$
+
+     $$
+     R_b = 0.20S + 0.25U + 0.35C + 0.20A, \qquad R = \min(100, \operatorname{round}(R_b) + B)
+     $$
+
      where $B \in \{0, 5, 15, 25\}$ for `0 / 1 / 2 / 3+` critical indicators. If `A >= 60`, $R$ is floored at `65` (`High` / `QUARANTINE`) so low text scores cannot dilute a dangerous executable attachment.
   4. **Auth Distinction:** Separates **header-reported** `Authentication-Results` (`reported_auth_results`) from **offline/unverified** live DNS/cryptographic checks (`independent_verification`).
 
 ### 2. File Security Agent (`backend/app/agents/file_agent/analyzer.py`)
+
 - **Role in Sequence:** Second stage—safely inspects attachments or downloaded files in static quarantine without executing them.
 - **Theoretical Basis:** Static malware triage, cryptographic hashing (SHA-256), magic-byte vs. extension verification, and YARA-style pattern matching.
 - **Pipeline:**
@@ -125,6 +143,7 @@ All four specialist agents emit the **same normalised `FindingSchema`** (`backen
   4. Inspects `.zip` member names and extracts embedded `http(s)://` URLs/domains for downstream Network correlation.
 
 ### 3. Network Security Agent (`backend/app/agents/network_agent/analyzer.py`)
+
 - **Role in Sequence:** Third stage—investigates domains, IPs, C2 beaconing, and reconnaissance triggered by suspicious emails/files or ingested via Zeek/flow JSON.
 - **Theoretical Basis:** Shannon entropy ($H > 3.8$) for DGA/DNS tunneling detection, periodic beacon jitter analysis, and MITRE ATT&CK (`T1046`, `T1071.001`, `T1041`).
 - **Bounded 7-Step Investigation Loop (`MAX_STEPS = 7`):**
@@ -133,6 +152,7 @@ All four specialist agents emit the **same normalised `FindingSchema`** (`backen
   - Runs deterministically offline by default, or uses **Ollama (`llama3.2`)** when `ERI_USE_OLLAMA=true`.
 
 ### 4. Endpoint Log Analysis Agent (`backend/app/agents/log_agent/analyzer.py`)
+
 - **Role in Sequence:** Fourth stage—corroborates whether network/email/file indicators resulted in malicious execution or authentication abuse on an endpoint.
 - **Theoretical Basis:** Sigma-style process-lineage rules and temporal authentication sequence analysis.
 - **Detection Rules:**
@@ -141,10 +161,57 @@ All four specialist agents emit the **same normalised `FindingSchema`** (`backen
   - Temporal auth sequences (`>=3` failed logins followed by success, or `>=5` repeated failures).
 
 ### 5. Central Coordinator, Risk Engine & Bounded Orchestrator
+
 - **Entity Correlation (`backend/app/coordinator/correlation.py`):** Groups findings sharing `domain`, `file_hash`, `user`, `ip`, or `device` within a 24-hour window, classifying links as **`observed`** or **`inferred`**.
 - **Transparent Risk Formula (`backend/app/coordinator/risk.py`):**
-  $$\text{Risk} = \min\left(100,\; \text{SeverityWeight} \times \left(0.55 + 0.45 \times \frac{\text{Confidence}}{100}\right) + (\text{DistinctAgents} - 1) \times 4.5\right)$$
+  $$
+  \text{Risk} = \min\left(100,\; \text{SeverityWeight} \times \left(0.55 + 0.45 \times \frac{\text{Confidence}}{100}\right) + (\text{DistinctAgents} - 1) \times 4.5\right)
+  $$
 - **Bounded Orchestrator (`backend/app/coordinator/orchestrator.py`):** Validates indicators, removes duplicates, gates on `medium`/`high`/`critical` risk, caps follow-ups at `MAX_FOLLOWUP_INDICATORS = 3`, enforces a `5.0s` timeout, and persists `AgentCommLog`.
+
+---
+
+## Inter-Agent Contract (`FindingSchema`)
+
+Every specialist agent returns a Pydantic-validated `FindingSchema` payload (`backend/app/schemas/finding.py`). Any finding without a concrete `finding_id`, `evidence_id`, `method`, and `limitations` is rejected before correlation:
+
+```json
+{
+  "finding_id": "F-205A1B",
+  "evidence_id": "EVID-9C41D2",
+  "agent_name": "file_security",
+  "organisation_id": "ORG-001",
+  "source_id": "SRC-FILE-UPLOAD",
+  "finding_type": "malicious_file_indicator",
+  "severity": "high",
+  "confidence": "high",
+  "confidence_method": "magic_byte_and_yara_pattern_rules",
+  "title": "File analysis: invoice.pdf",
+  "summary": "Magic-byte mismatch (MZ executable disguised as .pdf); Embedded URL extracted",
+  "entities": {
+    "file": "invoice.pdf",
+    "file_hash": "a94f8e...",
+    "domain": "evil-correlate-test.xyz",
+    "ip": "185.220.101.7",
+    "device": "PC-FIN-04"
+  },
+  "limitations": ["Static analysis only; file not executed in dynamic sandbox"],
+  "method": "static_quarantine_sha256_magic_yara_url",
+  "hash_ref": "a94f8e..."
+}
+```
+
+---
+
+## Edge-Case & Fault-Tolerance Matrix
+
+| Scenario | System Behavior |
+| --- | --- |
+| **Non-email attack (e.g., USB drop / local file)** | Email Agent is not required; File, Network, and Endpoint Log agents correlate independently via `file_hash`, `domain`, `ip`, and `device`. |
+| **Uncontrolled cascade (e.g., email with 30 URLs)** | Bounded Orchestrator (`orchestrator.py`) validates domains, deduplicates, gates on `medium`/`high`/`critical` risk, caps follow-ups at `MAX_FOLLOWUP_INDICATORS = 3`, and enforces a `5.0s` timeout. |
+| **Agents disagree (e.g., File: low, Network: high)** | Risk Engine (`risk.py`) avoids naive averaging—it preserves the highest observed `severity_weight` and scales by `confidence_factor` + multi-agent corroboration bonus. |
+| **Ollama LLM unavailable or slow** | Network Agent automatically falls back to deterministic 7-step tool execution so investigations never stall. |
+| **Untrusted payload / prompt injection in email** | Treated strictly as untrusted text/bytes; Pydantic enforces output structure and no shell/code execution is ever triggered from email or file content. |
 
 ---
 
@@ -156,12 +223,14 @@ All four specialist agents emit the **same normalised `FindingSchema`** (`backen
 - **Database:** Built-in SQLite (`backend/eri.db`) out of the box (PostgreSQL optional via `DATABASE_URL`)
 
 ### Option A — One-Command Launch (Windows PowerShell)
+
 ```powershell
 Copy-Item .env.example .env
 .\start_eri.ps1
 ```
 
 ### Option B — Manual Setup (Fresh Machine)
+
 ```powershell
 # 1. Environment config
 Copy-Item .env.example .env
@@ -188,6 +257,7 @@ npm run dev
 ## Usage & Sample Output
 
 ### Run Bounded Multi-Agent Orchestration via API
+
 ```powershell
 $token = (Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/auth/login" `
   -ContentType "application/json" `
@@ -200,6 +270,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/agents/orchestrat
 ```
 
 ### Sample JSON Verdict (Excerpt)
+
 ```json
 {
   "orchestration_id": "ORCH-A1B2C3",
@@ -221,21 +292,27 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/agents/orchestrat
 
 ---
 
-## Evaluation & Verification
+## Evaluation & Benchmarks
 
-| Check | Scope | Result | Notes |
+- **Verified Environment:** Windows 11, Python `3.14`, Node `v24.18.0`, SQLite (`eri.db`), optional local Ollama (`llama3.2`).
+- **Safe Test Payloads:** Synthetic `.eml` phishing/BEC samples, static PDF/EICAR test payloads, Zeek-style TSV/JSON flow records, and Sigma-style PowerShell/auth log batches.
+
+| Check / Module | Scope | Result | Notes |
 | --- | --- | --- | --- |
-| `pytest tests/test_core_logic.py -v` | Email auth distinction, Network 7-step loop, Risk Engine, Explainable Correlation, Bounded Orchestrator (`max=3`, dedup), Zeek adapter, Access Requests | **6/6 Passed (`2.19s`)** | Verified directly on Python 3.14 / SQLite |
+| `pytest tests/test_core_logic.py -v` | Email auth distinction, Network 7-step loop, Risk Engine, Explainable Correlation, Bounded Orchestrator (`max=3`, dedup), Zeek adapter, Access Requests | **6/6 Passed (`2.19s`)** | Verified directly in backend suite |
 | `npm run build` (`tsc -b && vite build`) | All 15 React/TypeScript pages & API types | **Passed (0 errors)** | Production bundle built in `frontend/dist/` |
-| External Dataset Benchmarks | Precision / Recall / FPR on large public corpora | **Not yet benchmarked** | Planned for formal evaluation phase |
+| External Dataset Benchmarks | Precision / Recall / FPR on SpamAssassin, CIC-IDS2018, Atomic Red Team corpora | **Planned / TBD** | Formal benchmark evaluation is next phase |
 
 ---
 
-## ERI Positioning, Limitations & Roadmap
+## Scope, Safety & Limitations
+
+- **No Live Malware Execution:** File Agent performs strictly static inspection (SHA-256, magic bytes, YARA-style regexes, ZIP listing) inside `QUARANTINE_DIR`.
+- **Human-in-the-Loop Actions:** Agents never auto-delete files or block IPs; recommended actions require analyst approval in the UI.
+- **Post-Event Triage (Level 2 Scope):** Designed for triage, drop-folder scanning, and Zeek/log batch correlation—not inline kernel-level firewalling or EDR blocking.
+- **Offline Email Auth & Simulated Network Watchlist:** `Authentication-Results` values are parsed as *reported* by upstream MTAs (live DNS/DKIM verification is not performed offline), and `check_ip_reputation` uses a local simulated watchlist.
 
 ### How ERI Differs from Firewall & Antivirus
-ERI does **not** replace a firewall or antivirus—it consumes their outputs alongside email and endpoint logs as an **investigation and cross-source correlation layer**:
-
 | Capability | Firewall | Antivirus | SIEM / XDR | ERI's Role |
 | --- | --- | --- | --- | --- |
 | Network traffic filtering | Yes | Limited | Monitoring | Analyse network evidence |
@@ -243,25 +320,30 @@ ERI does **not** replace a firewall or antivirus—it consumes their outputs alo
 | Cross-source correlation | Limited | Limited | Yes | **Core functionality** |
 | Observed vs. Inferred graph | No | No | Some | **Core functionality** |
 
-### Honest Limitations (Level 2 Scope)
-- **Post-event triage, not inline blocking:** ERI analyses submitted `.eml`/files, drop-folder items, and Zeek/log batches; it does not install kernel-level EDR or inline firewall drivers.
-- **Offline Email Auth:** `Authentication-Results` values are parsed as *reported* by upstream MTAs; live DNS/DKIM cryptographic verification is not performed offline.
-- **Simulated Network Threat Intel:** `check_ip_reputation` uses a local watchlist; `analyze_pcap` summarises supplied flow metadata rather than deep-packet PCAP parsing.
-
-### Roadmap
-- Live DNS SPF/DKIM/DMARC cryptographic verification.
-- Real-time Zeek daemon & Sysmon/Windows Event Log streaming collectors.
-- Formal benchmark evaluation on labelled phishing/intrusion datasets.
-
 ---
 
-## Team & License
+## Viva & Architecture FAQ
 
-| Team Member | Assigned Module |
-| --- | --- |
-| **Darshan Tarware** | File Security Agent (`file_agent`) & Full-Stack ERI Integration |
-| **Team Member 2** | Email Security Agent (`email_agent` — 3-pillar 4-module scoring) |
-| **Team Member 3** | Network Security Agent (`network_agent` — 7-step loop & 9 tools) |
-| **Team Member 4** | Endpoint Log Analysis Agent (`log_agent` — Sigma lineage & auth rules) |
+<details>
+<summary><b>1. If Email Agent checks attachments, why do we need a File Agent?</b></summary>
+Email Agent inspects attachment filenames, extensions, and social-engineering context. File Agent performs deep static inspection (SHA-256 hashing, magic-byte vs. extension verification, YARA-style pattern matching, ZIP inspection, and embedded URL extraction) and also handles non-email files (e.g., drop-folder or direct uploads).
+</details>
+
+<details>
+<summary><b>2. If a firewall or antivirus already exists, what does ERI add?</b></summary>
+Firewalls enforce network filtering rules and Antivirus blocks known malware on endpoints. ERI sits above them as an explainable, cross-source investigation and correlation layer that connects email, file, network, and endpoint log evidence into one traceable incident report.
+</details>
+
+<details>
+<summary><b>3. How does ERI prevent one suspicious email from triggering uncontrolled agent loops?</b></summary>
+The Bounded Orchestrator (`backend/app/coordinator/orchestrator.py`) validates extracted domains, removes duplicates, gates downstream triggers on `medium`/`high`/`critical` findings only, caps follow-up checks at `MAX_FOLLOWUP_INDICATORS = 3`, enforces a `5.0s` timeout, and logs every decision in `AgentCommLog`.
+</details>
+
+<details>
+<summary><b>4. Are ERI's risk and confidence scores ML-calibrated probabilities?</b></summary>
+No. They are deterministic, transparent heuristic scores (`SeverityWeight * ConfidenceFactor + MultiAgentBonus`) with every factor and formula displayed to the analyst in the UI.
+</details>
+
+---
 
 Licensed under the **MIT License**.
