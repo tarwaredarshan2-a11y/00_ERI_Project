@@ -65,4 +65,8 @@ def get_correlation_graph(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    return build_correlation_graph(db, incident_id=incident_id)
+    return build_correlation_graph(
+        db,
+        incident_id=incident_id,
+        organisation_id=current_user.organisation_id,
+    )

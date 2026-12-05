@@ -301,9 +301,10 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/agents/orchestrat
 
 | Check / Module | Scope | Result | Notes |
 | --- | --- | --- | --- |
-| `pytest tests/test_core_logic.py -v` | Email auth distinction, Network 7-step loop, Risk Engine, Explainable Correlation, Bounded Orchestrator (`max=3`, dedup), Zeek adapter, Access Requests | **6/6 Passed (`2.19s`)** | Verified directly in backend suite |
+| `pytest tests/test_core_logic.py tests/test_evaluation_metrics.py -v` | Core engines, OTP/Invites, Collectors, Graph Isolation + 18-case labeled benchmark | **9/9 Passed (`3.26s`)** | Synthetic labeled suite: Precision `1.0`, Recall `1.0`, F1 `1.0` across all 4 agents |
 | `npm run build` (`tsc -b && vite build`) | All 15 React/TypeScript pages & API types | **Passed (0 errors)** | Production bundle built in `frontend/dist/` |
-| External Dataset Benchmarks | Precision / Recall / FPR on SpamAssassin, CIC-IDS2018, Atomic Red Team corpora | **Planned / TBD** | Formal benchmark evaluation is next phase |
+| Standalone Endpoint Collector (`backend/collector/eri_collector.py`) | HTTP/HTTPS heartbeat + buffered host telemetry (`--once`) | **Implemented & Tested** | Never touches SQLite directly; buffers offline in `collector_buffer.json` |
+| External Dataset Benchmarks | Large public corpora (SpamAssassin, CIC-IDS2018, Atomic Red Team) | **Planned / TBD** | Next phase after synthetic suite |
 
 ---
 
@@ -333,8 +334,9 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/agents/orchestrat
 | Log Analysis Agent (Sigma lineage & auth rules) | **Implemented** | Ingests JSON batches; native Sysmon/WinEvent planned |
 | Coordinator, Risk Engine & Bounded Orchestrator | **Implemented & Tested** | 24h entity correlation, `MAX_FOLLOWUP_INDICATORS = 3` |
 | Level 2 Autonomous Collectors (IMAP Poller, Drop-Folder, Netstat, WinEvent, Zeek) | **Implemented & Tested** | `backend/app/collectors/local_collectors.py` (background loop in `main.py`) |
-| Multi-Tenant Graph Isolation & Replay Mode Tag | **Partially Implemented** | `/api/correlation-graph` needs `organisation_id` filter; `live`/`replay` tag planned |
-| Windows Endpoint Collector (USB/Sysmon/Folder) & Scapy PCAP | **Planned (Phases 2–7)** | Standalone authenticated collector & PCAP parser |
+| Multi-Tenant Graph Isolation & Replay Mode Tag | **Implemented (Graph)** / **Planned (Replay)** | `/api/correlation-graph` now scoped by `organisation_id`; zip-bomb 50MB limit added |
+| Standalone Endpoint Collector (`eri_collector.py`) | **Implemented & Tested** | HTTP heartbeat, buffered host telemetry, `--once` CLI mode |
+| Full Sysmon/ETW/eBPF & Scapy PCAP | **Planned (Level 3)** | Level 2 prototype uses `netstat` + accessible Windows Event Logs |
 | Inline Packet Blocking / Kernel EDR Driver | **Out of Scope (Level 3)** | ERI is a Level 2 post-event triage & correlation layer |
 
 - **Phase 2 (Unified Backend & Contracts):** Enforce `organisation_id` filter on `/api/correlation-graph`, add `EventSchema`, `mode` (`live`/`replay`), and `networks`/`data_usage` tables.

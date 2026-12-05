@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.agents.email_agent.analyzer import analyze_email
@@ -22,7 +23,7 @@ from app.coordinator.correlation import persist_finding_and_correlate
 from app.coordinator.orchestrator import orchestrate_email_investigation
 from app.core.security import get_current_user
 from app.database.session import get_db
-from app.models.db_models import AgentCommLog, AgentStatusRecord, EvidenceRecord, User
+from app.models.db_models import AgentCommLog, AgentStatusRecord, EndpointDeviceRecord, EvidenceRecord, User
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
 
@@ -257,3 +258,94 @@ def collector_ingest_zeek(
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     return ingest_zeek_lines(db=db, lines=payload.lines, organisation_id=current_user.organisation_id)
+
+
+class CollectorHeartbeatRequest(BaseModel):
+    device_id: str
+    hostname: str
+    os: str
+    ip_address: str = "127.0.0.1"
+    user_email: str = ""
+
+
+class EndpointTelemetryBatch(BaseModel):
+    device_id: str
+    hostname: str
+    collector_version: str = "1.0.0"
+    log_events: list[dict[str, Any]] = Field(default_factory=list)
+    network_events: list[dict[str, Any]] = Field(default_factory=list)
+
+
+@router.post("/collectors/heartbeat")
+def collector_heartbeat(
+    payload: CollectorHeartbeatRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    dev = (
+        db.query(EndpointDeviceRecord)
+        .filter(
+            EndpointDeviceRecord.id == payload.device_id,
+            EndpointDeviceRecord.organisation_id == current_user.organisation_id,
+        )
+        .first()
+    )
+    if not dev:
+        dev = EndpointDeviceRecord(
+            id=payload.device_id,
+            hostname=payload.hostname,
+            os=payload.os,
+            ip_address=payload.ip_address,
+            user_email=payload.user_email or current_user.email,
+            status="online",
+            last_seen=now,
+            organisation_id=current_user.organisation_id,
+        )
+        db.add(dev)
+    else:
+        dev.hostname = payload.hostname
+        dev.os = payload.os
+        dev.ip_address = payload.ip_address
+        dev.status = "online"
+        dev.last_seen = now
+    db.commit()
+    return {"status": "online", "device_id": dev.id, "last_seen": now.isoformat()}
+
+
+@router.post("/collectors/ingest")
+def collector_ingest_batch(
+    payload: EndpointTelemetryBatch,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    created_findings: list[str] = []
+    correlated_incidents: list[str] = []
+
+    if payload.log_events:
+        log_res = analyze_log_events(
+            events=payload.log_events,
+            organisation_id=current_user.organisation_id,
+            source_id=f"COLLECTOR-{payload.device_id}",
+        )
+        ev = persist_finding_and_correlate(db, log_res["finding"])
+        created_findings.append(ev.finding_id)
+        if ev.incident_id:
+            correlated_incidents.append(ev.incident_id)
+
+    if payload.network_events:
+        net_res = analyze_network_events(
+            events=payload.network_events,
+            organisation_id=current_user.organisation_id,
+            source_id=f"COLLECTOR-{payload.device_id}",
+        )
+        ev = persist_finding_and_correlate(db, net_res["finding"])
+        created_findings.append(ev.finding_id)
+        if ev.incident_id:
+            correlated_incidents.append(ev.incident_id)
+
+    return {
+        "device_id": payload.device_id,
+        "findings_created": created_findings,
+        "incidents_linked": sorted(set(correlated_incidents)),
+    }

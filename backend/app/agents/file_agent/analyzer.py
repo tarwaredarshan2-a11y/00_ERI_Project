@@ -78,9 +78,13 @@ def analyze_file(
     )[:15]
 
     archive_entries: list[str] = []
+    max_uncompressed_bytes = 50 * 1024 * 1024
     if detected_mime == "application/zip_or_ooxml" and ext == ".zip":
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                total_uncompressed = sum(info.file_size for info in zf.infolist())
+                if total_uncompressed > max_uncompressed_bytes:
+                    yara_matches.append({"rule": "Archive_Decompression_Limit_Exceeded", "severity": "high"})
                 for info in zf.infolist()[:30]:
                     archive_entries.append(info.filename)
         except Exception:

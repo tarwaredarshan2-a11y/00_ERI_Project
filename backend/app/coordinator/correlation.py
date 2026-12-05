@@ -156,9 +156,15 @@ def persist_finding_and_correlate(db: Session, finding: FindingSchema) -> Eviden
     return ev_row
 
 
-def build_correlation_graph(db: Session, incident_id: str | None = None) -> dict[str, Any]:
+def build_correlation_graph(
+    db: Session,
+    incident_id: str | None = None,
+    organisation_id: str | None = None,
+) -> dict[str, Any]:
     """Build entity relationship graph distinguishing observed vs inferred links."""
     query = db.query(EvidenceRecord)
+    if organisation_id:
+        query = query.filter(EvidenceRecord.organisation_id == organisation_id)
     if incident_id:
         query = query.filter(EvidenceRecord.incident_id == incident_id)
     records = query.order_by(EvidenceRecord.event_time.asc()).limit(100).all()
