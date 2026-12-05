@@ -136,8 +136,14 @@ def test_bounded_orchestration_limits_and_deduplication(db) -> None:
 
 
 def test_collectors_and_zeek_adapter(db) -> None:
+    from app.collectors.local_collectors import run_all_collectors
+
     caps = get_collector_capabilities()
-    assert len(caps["collectors"]) == 3
+    assert len(caps["collectors"]) == 4
+    run_res = run_all_collectors(db, organisation_id="ORG-001")
+    assert "imap_email_poller" in run_res["results"]
+    assert "host_network_snapshot" in run_res["results"]
+
     zeek_res = ingest_zeek_lines(
         db=db,
         lines=["10.20.4.55\t198.51.100.88\t4444\tzeek-c2-test.xyz\t4096"],

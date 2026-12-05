@@ -24,6 +24,9 @@ interface CommLogItem {
 interface CollectorStatusResponse {
   inbox_directory: string;
   files_waiting: number;
+  auto_collector_enabled?: boolean;
+  interval_seconds?: number;
+  last_run_at?: string | null;
   collectors: {
     id: string;
     name: string;
@@ -89,6 +92,20 @@ export const AgentManagement: React.FC = () => {
       );
       queryClient.invalidateQueries({ queryKey: ["collector-status"] });
       queryClient.invalidateQueries({ queryKey: ["agents-list"] });
+    },
+  });
+
+  const runAllMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ last_run_at: string; results: Record<string, Record<string, unknown>> }>(
+        "/api/agents/collectors/run-all",
+        { method: "POST" }
+      ),
+    onSuccess: (res) => {
+      setScanResult(`All 4 Level 2 collectors ran at ${res.last_run_at}.`);
+      queryClient.invalidateQueries({ queryKey: ["collector-status"] });
+      queryClient.invalidateQueries({ queryKey: ["agents-list"] });
+      queryClient.invalidateQueries({ queryKey: ["overview"] });
     },
   });
 
@@ -223,19 +240,27 @@ export const AgentManagement: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-[16px] font-semibold text-eri-text">
-                Level 2 Local Telemetry Collectors
+                Level 2 Autonomous Telemetry Collectors
               </h2>
               <p className="text-[12px] text-eri-secondary font-mono">
-                Drop-folder: {collectorStatus.inbox_directory} ({collectorStatus.files_waiting} file(s))
+                Auto-Collector: {collectorStatus.auto_collector_enabled ? `ON (every ${collectorStatus.interval_seconds}s)` : "OFF"} · Drop-folder: {collectorStatus.inbox_directory} ({collectorStatus.files_waiting} file(s))
               </p>
             </div>
-            <Button
-              variant="secondary"
-              onClick={() => scanMutation.mutate()}
-              disabled={scanMutation.isPending}
-            >
-              {scanMutation.isPending ? "Scanning Inbox..." : "Scan Drop-Folder Now"}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={() => runAllMutation.mutate()}
+                disabled={runAllMutation.isPending}
+              >
+                {runAllMutation.isPending ? "Running Collectors..." : "Run All Live Collectors Now"}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => scanMutation.mutate()}
+                disabled={scanMutation.isPending}
+              >
+                {scanMutation.isPending ? "Scanning Inbox..." : "Scan Drop-Folder Now"}
+              </Button>
+            </div>
           </div>
 
           {scanResult && (

@@ -332,7 +332,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/agents/orchestrat
 | Network Security Agent (7-step loop, 9 tools) | **Implemented & Tested** | Deterministic + optional Ollama `llama3.2` |
 | Log Analysis Agent (Sigma lineage & auth rules) | **Implemented** | Ingests JSON batches; native Sysmon/WinEvent planned |
 | Coordinator, Risk Engine & Bounded Orchestrator | **Implemented & Tested** | 24h entity correlation, `MAX_FOLLOWUP_INDICATORS = 3` |
-| Level 2 Collectors (`collector_inbox/`, Zeek TSV) | **Implemented & Tested** | Drop-folder scanner + Zeek adapter |
+| Level 2 Autonomous Collectors (IMAP Poller, Drop-Folder, Netstat, WinEvent, Zeek) | **Implemented & Tested** | `backend/app/collectors/local_collectors.py` (background loop in `main.py`) |
 | Multi-Tenant Graph Isolation & Replay Mode Tag | **Partially Implemented** | `/api/correlation-graph` needs `organisation_id` filter; `live`/`replay` tag planned |
 | Windows Endpoint Collector (USB/Sysmon/Folder) & Scapy PCAP | **Planned (Phases 2–7)** | Standalone authenticated collector & PCAP parser |
 | Inline Packet Blocking / Kernel EDR Driver | **Out of Scope (Level 3)** | ERI is a Level 2 post-event triage & correlation layer |

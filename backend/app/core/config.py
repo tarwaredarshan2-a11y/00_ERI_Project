@@ -29,6 +29,13 @@ class Settings:
     smtp_user: str = os.getenv("SMTP_USER", "")
     smtp_password: str = os.getenv("SMTP_PASSWORD", "")
     smtp_from: str = os.getenv("SMTP_FROM", "")
+    imap_host: str = os.getenv("IMAP_HOST", "imap.gmail.com")
+    imap_port: int = int(os.getenv("IMAP_PORT", "993"))
+    imap_user: str = os.getenv("IMAP_USER", "")
+    imap_password: str = os.getenv("IMAP_PASSWORD", "")
+    imap_folder: str = os.getenv("IMAP_FOLDER", "INBOX")
+    auto_collector_enabled: bool = os.getenv("AUTO_COLLECTOR_ENABLED", "true").lower() == "true"
+    auto_collector_interval_seconds: int = int(os.getenv("AUTO_COLLECTOR_INTERVAL_SECONDS", "30"))
 
 
 settings = Settings()

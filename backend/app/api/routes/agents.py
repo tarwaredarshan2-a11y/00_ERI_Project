@@ -12,7 +12,12 @@ from app.agents.email_agent.analyzer import analyze_email
 from app.agents.file_agent.analyzer import analyze_file
 from app.agents.log_agent.analyzer import analyze_log_events
 from app.agents.network_agent.analyzer import analyze_network_events
-from app.collectors.local_collectors import get_collector_capabilities, ingest_zeek_lines, scan_inbox_directory
+from app.collectors.local_collectors import (
+    get_collector_capabilities,
+    ingest_zeek_lines,
+    run_all_collectors,
+    scan_inbox_directory,
+)
 from app.coordinator.correlation import persist_finding_and_correlate
 from app.coordinator.orchestrator import orchestrate_email_investigation
 from app.core.security import get_current_user
@@ -235,6 +240,14 @@ def collector_scan_inbox(
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     return scan_inbox_directory(db=db, organisation_id=current_user.organisation_id)
+
+
+@router.post("/collectors/run-all")
+def collector_run_all(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    return run_all_collectors(db=db, organisation_id=current_user.organisation_id)
 
 
 @router.post("/collectors/zeek")
