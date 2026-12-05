@@ -90,6 +90,9 @@ class AccessRequestOut(BaseModel):
     department: str
     justification: str
     status: str
+    email_verified: bool = False
+    delivery_mode: str = "local_dev_preview"
+    dev_otp_preview: str | None = None
     reviewed_by: str | None
     created_at: datetime
     reviewed_at: datetime | None
@@ -98,3 +101,41 @@ class AccessRequestOut(BaseModel):
 class AccessDecisionRequest(BaseModel):
     decision: Literal["approve", "reject"]
     role: Literal["analyst", "admin"] = "analyst"
+
+
+class OtpVerifyRequest(BaseModel):
+    request_id: str
+    otp_code: str
+
+
+class OtpVerifyResponse(BaseModel):
+    request_id: str
+    email_verified: bool
+    auto_approved: bool
+    status: str
+    message: str
+
+
+class InviteCreateRequest(BaseModel):
+    email: str
+    role: Literal["analyst", "admin"] = "analyst"
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: str) -> str:
+        return _validate_email_str(v)
+
+
+class InviteOut(BaseModel):
+    id: str
+    email: str
+    organisation_id: str
+    role: str
+    invited_by: str
+    used: bool
+    created_at: datetime
+
+
+class UserAccessUpdateRequest(BaseModel):
+    is_active: bool
+    role: Literal["analyst", "admin"] | None = None

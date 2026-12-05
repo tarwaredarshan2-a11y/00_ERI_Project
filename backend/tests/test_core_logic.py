@@ -14,7 +14,15 @@ if str(BACKEND_DIR) not in sys.path:
 os.environ["DATABASE_URL"] = "sqlite:///./test_core_eri.db"
 
 from app.agents.email_agent.analyzer import analyze_email  # noqa: E402
-from app.api.routes.auth import decide_access_request, list_access_requests, login, request_access  # noqa: E402
+from app.api.routes.auth import (  # noqa: E402
+    create_invite,
+    decide_access_request,
+    list_access_requests,
+    login,
+    request_access,
+    update_user_access,
+    verify_email_otp,
+)
 from app.api.routes.incidents import get_incident_detail  # noqa: E402
 from app.collectors.local_collectors import get_collector_capabilities, ingest_zeek_lines  # noqa: E402
 from app.coordinator.correlation import build_correlation_graph, explain_incident_correlations  # noqa: E402
@@ -23,7 +31,14 @@ from app.coordinator.risk import calculate_incident_risk  # noqa: E402
 from app.database.seed import seed_database  # noqa: E402
 from app.database.session import Base, SessionLocal, engine  # noqa: E402
 from app.models.db_models import EvidenceRecord, User  # noqa: E402
-from app.schemas.auth import AccessDecisionRequest, AccessRequestCreate, LoginRequest  # noqa: E402
+from app.schemas.auth import (  # noqa: E402
+    AccessDecisionRequest,
+    AccessRequestCreate,
+    InviteCreateRequest,
+    LoginRequest,
+    OtpVerifyRequest,
+    UserAccessUpdateRequest,
+)
 
 
 @pytest.fixture(scope="module")
@@ -157,3 +172,34 @@ def test_access_request_approval_flow_direct(db) -> None:
     assert approved.status == "approved"
     tok = login(LoginRequest(email="soc.new@acme-sme.local", password="StrongPassword123!"), db=db)
     assert tok.access_token
+
+
+def test_email_otp_invite_and_access_revoke(db) -> None:
+    admin = db.query(User).filter(User.email == "admin@eri-sec.local").first()
+    inv = create_invite(InviteCreateRequest(email="invited.user@acme-sme.local", role="analyst"), db=db, current_user=admin)
+    assert inv.email == "invited.user@acme-sme.local"
+
+    req = request_access(
+        AccessRequestCreate(
+            email="invited.user@acme-sme.local",
+            full_name="Invited Analyst",
+            password="StrongPassword123!",
+            request_type="join_org",
+            organisation_id="ORG-001",
+            department="SOC",
+        ),
+        db=db,
+    )
+    assert req.dev_otp_preview is not None
+    ver = verify_email_otp(OtpVerifyRequest(request_id=req.id, otp_code=req.dev_otp_preview), db=db)
+    assert ver.email_verified is True
+    assert ver.auto_approved is True
+
+    tok = login(LoginRequest(email="invited.user@acme-sme.local", password="StrongPassword123!"), db=db)
+    assert tok.access_token
+
+    # Admin revokes website access
+    invited_user = db.query(User).filter(User.email == "invited.user@acme-sme.local").first()
+    update_user_access(invited_user.id, UserAccessUpdateRequest(is_active=False), db=db, current_user=admin)
+    with pytest.raises(Exception):
+        login(LoginRequest(email="invited.user@acme-sme.local", password="StrongPassword123!"), db=db)

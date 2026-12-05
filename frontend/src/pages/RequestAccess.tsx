@@ -25,7 +25,13 @@ export const RequestAccess: React.FC = () => {
   const [justification, setJustification] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [submittedId, setSubmittedId] = useState<string | null>(null);
+  const [submittedReq, setSubmittedReq] = useState<{
+    id: string;
+    delivery_mode: string;
+    dev_otp_preview?: string | null;
+  } | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpVerifiedMsg, setOtpVerifiedMsg] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/organisations")
@@ -82,9 +88,37 @@ export const RequestAccess: React.FC = () => {
         throw new Error(detail);
       }
       const created = await res.json();
-      setSubmittedId(created.id);
+      setSubmittedReq({
+        id: created.id,
+        delivery_mode: created.delivery_mode,
+        dev_otp_preview: created.dev_otp_preview,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit access request");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!submittedReq) return;
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_id: submittedReq.id, otp_code: otpCode }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail || "OTP verification failed");
+      }
+      const data = await res.json();
+      setOtpVerifiedMsg(data.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "OTP verification failed");
     } finally {
       setLoading(false);
     }
@@ -134,21 +168,53 @@ export const RequestAccess: React.FC = () => {
 
       <div className="lg:w-[55%] bg-eri-surface p-8 lg:p-14 flex items-center justify-center">
         <div className="w-full max-w-[460px] space-y-6">
-          {submittedId ? (
+          {otpVerifiedMsg ? (
             <div className="p-6 rounded-[10px] bg-eri-card border border-eri-border space-y-4">
               <div className="flex items-center gap-2.5 text-[#86EFAC]">
                 <CheckCircle2 className="w-6 h-6" />
-                <h1 className="text-[20px] font-bold text-eri-text">Access Request Submitted</h1>
+                <h1 className="text-[20px] font-bold text-eri-text">Email Verified</h1>
               </div>
-              <p className="text-[14px] text-eri-secondary leading-relaxed">
-                Your request <span className="font-mono text-eri-blue-light">{submittedId}</span> is
-                now <span className="font-semibold text-eri-text">pending administrator approval</span>.
-                Once approved in <span className="font-semibold">Users &amp; Devices</span>, you can
-                sign in with your email and password.
-              </p>
+              <p className="text-[14px] text-eri-secondary leading-relaxed">{otpVerifiedMsg}</p>
               <Link to="/login">
                 <Button className="w-full h-[42px]">Return to Sign in</Button>
               </Link>
+            </div>
+          ) : submittedReq ? (
+            <div className="p-6 rounded-[10px] bg-eri-card border border-eri-border space-y-4">
+              <div className="flex items-center gap-2.5 text-eri-blue-light">
+                <CheckCircle2 className="w-6 h-6" />
+                <h1 className="text-[20px] font-bold text-eri-text">Verify Your Email (OTP)</h1>
+              </div>
+              <p className="text-[13px] text-eri-secondary leading-relaxed">
+                Request <span className="font-mono text-eri-blue-light">{submittedReq.id}</span> created.
+                {submittedReq.delivery_mode === "smtp"
+                  ? " Enter the 6-digit verification code sent to your email."
+                  : " SMTP is not configured in local dev mode — use the local preview code below to verify email ownership."}
+              </p>
+              {submittedReq.dev_otp_preview && (
+                <div className="p-3 rounded bg-eri-surface border border-eri-border text-[12px] font-mono text-[#FCD34D]">
+                  Local Dev OTP Preview: <span className="font-bold">{submittedReq.dev_otp_preview}</span>
+                </div>
+              )}
+              <form onSubmit={handleVerifyOtp} className="space-y-3">
+                <input
+                  type="text"
+                  required
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  placeholder="Enter 6-digit code"
+                  className="w-full h-[42px] px-3 rounded-[6px] bg-eri-input border border-eri-border font-mono text-[16px] tracking-widest text-eri-text"
+                />
+                {error && (
+                  <div className="p-3 rounded-[6px] bg-[#451A1A] border border-[#EF4444]/40 text-[13px] text-[#FCA5A5]">
+                    {error}
+                  </div>
+                )}
+                <Button type="submit" disabled={loading} className="w-full h-[42px]">
+                  {loading ? "Verifying..." : "Verify Email Code"}
+                </Button>
+              </form>
             </div>
           ) : (
             <>

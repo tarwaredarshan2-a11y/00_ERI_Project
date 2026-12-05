@@ -62,7 +62,7 @@ Modern cyber incidents span multiple channels—an email delivers a malicious at
 - **Explainable Correlation & Investigation Graph:** Links findings across shared `domain`, `file_hash`, `user`, `ip`, and `device` entities within 24 hours, distinguishing **observed** (solid) from **inferred** (dashed) relationships.
 - **Transparent Risk Assessment:** Separates **Severity** (impact), **Confidence** (coverage %), and **Risk Score** (`0–100`) with a visible formula breakdown.
 - **Bounded Agent Orchestration:** Enforces indicator validation, duplicate removal, risk-based triggering (`medium`/`high`/`critical` only), `MAX_FOLLOWUP_INDICATORS = 3`, a `5.0s` timeout, and persisted `AgentCommLog` traces.
-- **Organisation & Department Access Control:** PBKDF2-HMAC-SHA256 + HS256 JWT auth, password visibility toggle, email validation, and `/request-access` admin approval workflow.
+- **Organisation & Department Access Control:** PBKDF2-HMAC-SHA256 + HS256 JWT auth, password visibility toggle, email validation, **6-digit Email OTP verification** (via SMTP or local dev preview), **Admin Email Allowlist Invites**, and `/request-access` + `/users-devices` access approval/revocation.
 
 ---
 
