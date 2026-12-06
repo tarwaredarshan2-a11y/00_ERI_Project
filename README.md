@@ -6,13 +6,12 @@ ERI is a local-first cybersecurity triage and investigation project. Four specia
 
 ## What is implemented
 
-- Email analysis for submitted messages and configured mailbox sources; extracted attachments can be handed to the File Agent.
-- Static file triage (hashes, file-type checks, curated patterns, archive inspection); files are not executed.
-- Network metadata analysis and bounded correlation—not packet capture; IP reputation is not assessed without a configured live provider.
-- Log analysis for supplied or collected Windows event records.
-- Sequential Coordinator workflows, persisted findings, investigations, evidence, and agent communication records.
-- Organization-scoped access and platform-owner onboarding, with optional read-only Gmail OAuth polling.
-- A React dashboard and local background collectors for explicitly configured sources.
+- **Email Security Agent:** Analyses live IMAP/Gmail or submitted `.eml` messages; inspects sender, Reply-To, headers, `Authentication-Results`, URLs, and BEC indicators; extracts attachments to File Agent, external domains to Network Agent, and endpoint corroboration to Log Agent.
+- **File Security Agent:** Static-only triage (SHA-256, magic-byte validation, YARA-style signatures, archive inspection, quarantine storage); extracts embedded URLs to Network Agent and requests Log Agent verification when relevant; files are never executed.
+- **Network Security Agent:** Bounded 7-step PDAO investigation loop (`Perception -> Decision -> Action -> Observation -> Reassessment`), C2 beaconing, rapid SMB port-445 / multi-port reconnaissance detection, Shannon entropy DNS analysis, `soc_report` JSON export, and preset/custom investigation UI (`C2 Beaconing`, `Port Scanning`, `Normal Traffic`, `Custom JSON`). Metadata-only; IP reputation requires a configured provider.
+- **Log Analysis Agent:** Analyses collected Windows `Application`, `System`, `Windows Defender`, `Security` (subject to elevation), `Sysmon`, USB `DriveType=2` presence, and process-lineage sequences (`winword.exe -> powershell.exe`), with USB drive summaries surfaced directly in findings.
+- **Dynamic Multi-Agent Coordinator (`InvestigationSupervisor`):** Dynamically orchestrates all **11 multi-agent combinations** (`E+F`, `E+N`, `E+L`, `F+N`, `F+L`, `N+L`, `E+F+N`, `E+F+L`, `E+N+L`, `F+N+L`, `E+F+N+L`), executes same-depth independent tasks in **parallel waves** (`ThreadPoolExecutor`), shares org-scoped investigation memory (`AgentContext`), tracks explicit verification outcomes and contradictions (`telemetry_verification_gap`), and exposes persisted metrics via `GET /api/investigations/metrics`.
+- **Multi-Tenant Platform & Live UI:** Organization-scoped access, OTP verification + owner approval, multi-tenant read-only Gmail OAuth (`/integrations` & `/platform-owner`), `LIVE` / `MANUAL` origin badges, IST (`Asia/Kolkata`) timestamps, and live background collectors.
 
 Finding labels distinguish live ingestion, manual submissions, recorded scenarios, and simulated data. A successful application start does not imply a source is connected or collecting.
 
@@ -72,7 +71,7 @@ With `AUTO_COLLECTOR_ENABLED=true`, the backend runs configured collection cycle
 
 | Source | What ERI reads | Requirement / limit |
 | --- | --- | --- |
-| Folder watcher | New/changed files and `.eml` files in `MONITORED_FOLDER_PATH` and the backend collector inbox; optionally Downloads when explicitly enabled | Configured paths only; no full-disk scan |
+| Folder watcher | New/changed files and `.eml` files in `MONITORED_FOLDER_PATH`, `collector_inbox/`, and `DOWNLOADS_FOLDER_PATH` when `WATCH_DOWNLOADS_FOLDER=true` (ignores `.db`/`.sqlite`/partial files) | Configured paths only; no full-disk scan |
 | IMAP poller | Unseen messages using read-only fetch | Requires `IMAP_USER` / `IMAP_PASSWORD`; it does not move or quarantine mail in the provider |
 | Gmail OAuth | Read-only Gmail messages after explicit OAuth consent (`gmail.readonly`), isolated per user and organization | Requires `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GMAIL_TOKEN_ENCRYPTION_KEY` |
 | Host network snapshot | Local interfaces, default gateway, active `ESTABLISHED` TCP and UDP socket metadata, process-to-socket PID mapping, and Windows DNS cache | `local_host_telemetry` scope only; not PCAP, router-wide, or other-device hotspot monitoring |

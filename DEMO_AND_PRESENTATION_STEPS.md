@@ -6,10 +6,10 @@ Follow this guide with the more detailed [Demo Runbook](docs/ERI_DEMO_RUNBOOK.md
 
 1. Follow [Zero-to-Run](docs/ERI_ZERO_TO_RUN_GUIDE.md).
 2. Ensure `PLATFORM_OWNER_EMAIL` and `PLATFORM_OWNER_PASSWORD` are configured; set a private `SECRET_KEY`.
-3. Ensure `ERI_LOCAL_DATA_ORGANISATION_ID` points to an existing organization if you want automatic local collection.
-4. Start the backend and frontend and confirm the backend `/health` endpoint responds.
-5. In **Data Sources**, check that the monitored folder is configured and the collector has recent health.
-6. Prepare one harmless `.eml` or `.txt` sample under your control. Never use a real malicious file or private email.
+3. `ERI_LOCAL_DATA_ORGANISATION_ID` is optional when `PLATFORM_OWNER_EMAIL` is set (automatically scopes local collectors to `ORG-PLATFORM`), or set it explicitly to an approved organization ID.
+4. Start the backend and frontend (`.\start_eri.ps1` from repo root) and confirm `/health` responds.
+5. In **Data Sources** (`/integrations`), check that `Drop-Folder & Monitored Directory`, `IMAP Live Email Poller`, `Host TCP Socket Snapshot`, and `Windows Event Log Collector` are `Active` / `ready`.
+6. Optionally enable `WATCH_DOWNLOADS_FOLDER=true` (and set `DOWNLOADS_FOLDER_PATH` if your browser saves to OneDrive Downloads) to scan live downloads automatically.
 
 ## 1. Opening and dashboard
 

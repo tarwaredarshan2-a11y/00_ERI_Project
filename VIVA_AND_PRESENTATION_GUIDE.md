@@ -20,8 +20,8 @@ The sequence depends on the source, risk gates, time limits, and available telem
 
 - **Email Agent:** identifies suspicious indicators in a supplied email and extracts attachments. Header claims are not independently verified by ERI.
 - **File Agent:** hashes and statically inspects bytes. It does not execute files or replace an antivirus scanner.
-- **Network Agent:** analyzes connection/domain metadata. It does not capture all network packets.
-- **Log Agent:** evaluates event records supplied by a collector or user. It cannot infer events that were never collected.
+- **Network Agent:** executes a bounded 7-step PDAO investigation on connection/domain metadata (detecting C2 beacons, port-445/multi-port scans, and DNS DGA entropy, and producing an exportable `soc_report`). It does not capture raw encrypted packet payloads or monitor other hotspot devices without gateway/Zeek telemetry.
+- **Log Agent:** collects available Windows `Application`, `System`, `Windows Defender`, `Security` (when elevated), `Sysmon`, and USB `DriveType=2` events, and evaluates process-lineage/auth rules. It cannot infer events that were never collected.
 
 ## Common viva questions
 
@@ -38,7 +38,7 @@ It analyzes the network metadata ERI receives, such as local active TCP connecti
 It applies rules to endpoint event records. Windows event availability depends on the selected log channels, policy, permissions, and Sysmon setup. No event is not proof of no attack.
 
 **Is this a multi-agent system?**
-Yes, in the sense that separate specialist analyzers are assigned bounded work through a Coordinator. The agents do not freely invoke each other; the Coordinator records and controls handoffs.
+Yes. All four specialist agents collaborate dynamically across all 11 multi-agent combinations (`E+F` through `E+F+N+L`) through the `InvestigationSupervisor` Coordinator, which supports parallel same-depth wave execution, shared org-scoped investigation context, verification outcomes, contradiction tracking, and bounded guardrails.
 
 **Does it stop attacks?**
 No live blocking or endpoint isolation is connected by default. Response actions are proposals or dry-runs for analyst review.

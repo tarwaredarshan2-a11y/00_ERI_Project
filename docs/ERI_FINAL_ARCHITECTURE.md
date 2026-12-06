@@ -27,10 +27,10 @@ Database persistence → investigation/incident views → analyst review
 - **Authentication and onboarding:** `backend/app/api/routes/auth.py`, `backend/app/core/security.py`, and the platform-owner UI support owner bootstrap, access requests, verification, and organization-scoped users.
 - **Gmail:** `backend/app/integrations/gmail_oauth.py` and `backend/app/api/routes/gmail.py` implement optional read-only OAuth, encrypted token storage, bounded polling, and message deduplication. Live provider connectivity depends on Google configuration and consent.
 - **Collectors:** `backend/app/collectors/local_collectors.py` handles configured local sources; `backend/collector/eri_collector.py` is a separately run endpoint agent. Neither is a full endpoint security sensor.
-- **Specialists:** `backend/app/agents/` contains email, file, network, and log analysis logic. These analyzers do not execute submitted files.
-- **Coordinator:** `backend/app/coordinator/` plans/validates bounded specialist work, records task/communication history, and correlates evidence.
+- **Specialists:** `backend/app/agents/` (`email_agent`, `file_agent`, `network_agent`, `log_agent`, and `registry.py`) perform deterministic static/metadata/log analysis (including the Network Agent's 7-step PDAO loop with port-scan & C2 detection and `soc_report` output) and emit capability-validated follow-up proposals and verification outcomes.
+- **Coordinator:** `backend/app/coordinator/` (`supervisor.py`, `task_queue.py`, `task_validator.py`, `task_dispatcher.py`, `state_manager.py`, `completion_engine.py`, `correlation.py`, `report_builder.py`) dynamically orchestrates all 11 multi-agent combinations, runs same-depth independent tasks in parallel waves, builds org-scoped shared investigation memory (`AgentContext`), detects cross-agent contradictions (`telemetry_verification_gap`), and computes persisted collaboration metrics (`/api/investigations/metrics`).
 - **Persistence:** `backend/app/models/db_models.py` defines organizations, users, findings/evidence, investigations, tasks, collector state, Gmail state, and related records. `backend/app/database/migrations.py` applies additive startup migrations.
-- **Frontend:** `frontend/src/App.tsx` and `frontend/src/pages/` provide dashboard, agent, investigation, incident, source, settings, report, and platform-owner views.
+- **Frontend:** `frontend/src/App.tsx` and `frontend/src/pages/` provide dashboard, specialist agent (including Network 7-step PDAO trace & SOC Report and `LIVE`/`MANUAL` badges), investigation, agent-network, correlation, persisted collaboration metrics (`AgentManagement.tsx`), IST (`Asia/Kolkata`) formatting, integration, device, report, and platform-owner views.
 
 ## Trust boundaries
 
