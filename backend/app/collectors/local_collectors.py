@@ -41,7 +41,7 @@ INBOX_DIR = (settings.quarantine_dir.parent / "collector_inbox").resolve()
 INBOX_DIR.mkdir(parents=True, exist_ok=True)
 MONITORED_DIR = settings.monitored_folder_path
 DOWNLOADS_DIR = settings.downloads_folder_path
-PARTIAL_EXTS = {".tmp", ".crdownload", ".part", ".partial"}
+PARTIAL_EXTS = {".tmp", ".crdownload", ".part", ".partial", ".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm", ".db-journal", ".lock"}
 
 # Tracks {filepath: (mtime_ns, sha256)} for live create/modify/delete/rename detection
 _FILE_WATCH_STATE: dict[str, tuple[int, str]] = {}

@@ -29,7 +29,7 @@ class Settings:
     )
     max_upload_size_mb: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "25"))
     analysis_timeout_seconds: int = int(os.getenv("ANALYSIS_TIMEOUT_SECONDS", "120"))
-    quarantine_dir: Path = Path(os.getenv("QUARANTINE_DIR", "./quarantine")).resolve()
+    quarantine_dir: Path = Path(os.getenv("QUARANTINE_DIR") or "./quarantine").resolve()
     smtp_host: str = os.getenv("SMTP_HOST", "")
     smtp_port: int = int(os.getenv("SMTP_PORT", "587"))
     smtp_user: str = os.getenv("SMTP_USER", "")
@@ -42,9 +42,9 @@ class Settings:
     imap_folder: str = os.getenv("IMAP_FOLDER", "INBOX")
     auto_collector_enabled: bool = os.getenv("AUTO_COLLECTOR_ENABLED", "true").lower() == "true"
     auto_collector_interval_seconds: int = int(os.getenv("AUTO_COLLECTOR_INTERVAL_SECONDS", "10"))
-    monitored_folder_path: Path = Path(os.getenv("MONITORED_FOLDER_PATH", "./ERI-Monitored")).resolve()
+    monitored_folder_path: Path = Path(os.getenv("MONITORED_FOLDER_PATH") or "./ERI-Monitored").resolve()
     watch_downloads_folder: bool = os.getenv("WATCH_DOWNLOADS_FOLDER", "false").lower() == "true"
-    downloads_folder_path: Path = Path(os.getenv("DOWNLOADS_FOLDER_PATH", str(Path.home() / "Downloads"))).resolve()
+    downloads_folder_path: Path = Path(os.getenv("DOWNLOADS_FOLDER_PATH") or str(Path.home() / "Downloads")).resolve()
     operating_mode: str = os.getenv("ERI_OPERATING_MODE", "live")  # live | replay
     seed_demo_data: bool = os.getenv("ERI_SEED_DEMO_DATA", "false").lower() == "true"
     platform_owner_email: str = os.getenv("PLATFORM_OWNER_EMAIL", "").strip().lower()
