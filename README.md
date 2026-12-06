@@ -217,7 +217,7 @@ Every specialist agent returns a Pydantic-validated `FindingSchema` payload (`ba
 
 ---
 
-## Complete 16-Page Dashboard & Feature Guide
+## Complete 17-Page Dashboard & Feature Guide
 
 Every page in the React + TypeScript frontend (`frontend/src/pages/`) is backed by authenticated FastAPI endpoints and live SQLite/PostgreSQL persistence:
 
@@ -225,8 +225,9 @@ Every page in the React + TypeScript frontend (`frontend/src/pages/`) is backed 
 | --- | --- | --- | --- |
 | 1 | `/login` | **Login** (`Login.tsx`) | Client + server regex email validation, **Show/Hide Password** toggle (`Eye`/`EyeOff`), PBKDF2 + HS256 JWT authentication (`POST /api/auth/login`), clear `403` feedback for pending/rejected access requests, and link to `/request-access`. |
 | 2 | `/request-access` | **Request Access** (`RequestAccess.tsx`) | Two modes: **Join Existing Organisation** (lists orgs via `GET /api/auth/organisations`) or **Create New Organisation/Department** (`POST /api/auth/request-access`). Includes **6-digit Email OTP Verification** (`POST /api/auth/verify-otp`) via SMTP or honest `local_dev_preview` mode. |
-| 3 | `/` | **Overview Dashboard** (`Overview.tsx`) | Live KPI cards (Total Agents, Monitored Endpoints, Open Incidents, High/Critical Findings), timestamp-bucketed **Security Activity** chart (`24h`/`7d`/`30d`), **Agent Health** telemetry, and **Recent Incidents** (`GET /api/overview`). |
-| 4 | `/investigations` | **Investigation Workspace** (`InvestigationWorkspace.tsx`) | Dynamic Mini-SOC workspace (`GET /api/investigations`, `POST /api/investigations`, `POST /api/investigations/{id}/events`) showing lifecycle status (`NEW`→`INVESTIGATING`→`AWAITING_DATA`/`AWAITING_APPROVAL`→`RESOLVED`/`REOPENED`), pending/completed/failed tasks, agent proposals & orchestrator validation decisions, missing telemetry, and conflicting findings. |
+| 3 | `/` | **Dashboard** (`Overview.tsx`) | Live `System status: Monitoring`, backend KPIs, **Security Activity** chart (`24h`/`7d`/`30d`), **Agent Health**, **Recent Incidents**, **Live Event Stream** (`/api/evidence`), and on-demand **Load Scenario Replay (Demo)** (`POST /api/replay/load`). |
+| 4 | `/investigations` | **Investigations** (`InvestigationWorkspace.tsx`) | Dynamic Mini-SOC workspace (`GET /api/investigations`, `POST /api/investigations`, `POST /api/investigations/{id}/events`, `POST /api/investigations/{id}/cancel`) showing lifecycle status, pending/completed/failed tasks, agent proposals & orchestrator validation decisions, missing telemetry, and conflicting findings. |
+| 5 | `/agent-network` | **Agent Network** (`AgentNetwork.tsx`) | 4-Stage Live Pipeline Cards + Interactive Cyber Situation Graph (`@xyflow/react`, solid observed vs. dashed inferred) + 5-Axis Risk Radar + Investigation Swimlane Timeline. |
 | 5 | `/incidents` | **Incidents List** (`Incidents.tsx`) | Searchable, filterable incident queue (`q`, `severity`, `status`, `agent`) scoped by `organisation_id` (`GET /api/incidents`), showing Risk Score, Coverage Confidence, affected entity, and involved agents. |
 | 5 | `/incidents/:id` | **Incident Investigation** (`IncidentDetails.tsx`) | **Transparent Risk Assessment** card (`Severity` vs `Confidence` vs `Risk Score` + formula), **Why Events Are Connected** (`observed` vs `inferred`), **AI-Assisted Summary** (What/Why/Assets/Confirmed/Uncertain), **4-Agent Evidence Tabs**, clickable **Timeline**, **Human-in-the-Loop Action Approval** (`PATCH /api/incidents/{id}`), and **Markdown Report Export** (`GET /api/incidents/{id}/export`). |
 | 6 | `/agents/email` | **Email Security** (`EmailSecurity.tsx`) | Upload `.eml` or submit email fields (`POST /api/agents/email/analyze`). Displays `Sender`, `URL`, `Content`, and `Attachment` component scores (`0–100`), Weighted Risk Score, `ALLOW`/`WARN`/`QUARANTINE` verdict, automatic Email→File attachment scan results, and explicit **reported vs. unverified DNS** auth notice. |

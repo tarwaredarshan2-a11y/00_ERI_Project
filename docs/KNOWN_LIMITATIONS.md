@@ -34,10 +34,9 @@ This document records every known architectural limitation, simulated/mocked com
 
 ---
 
-## 3. Architectural & Testing Limitations (Baseline)
+## 3. Architectural & Testing Status (Post-Upgrade)
 
-1. **Static Email-Only Orchestration:** Only `orchestrate_email_investigation` chains multiple agents; standalone File, Network, and Log submissions cannot dynamically propose or dispatch follow-up tasks to other agents.
-2. **No Investigation State Machine or Completion Engine:** There is no `Investigation` record, no task queue/retry/cycle-detection engine, and no `INSUFFICIENT_DATA` / `UNKNOWN` gating.
-3. **No Response Execution or Verification:** `RecommendedAction` items are stored as JSON in `IncidentRecord`; approving an action only updates a string status without executing containment, enforcing RBAC, or verifying containment.
-4. **No Database Migrations:** `Base.metadata.create_all` cannot alter existing SQLite tables in place.
-5. **Broken End-to-End Test (`backend/tests/test_eri.py`):** Running `pytest backend\tests` hangs at `test_eri.py::test_health_and_overview` due to `_ASGIClient` (`asyncio.run` + `httpx.ASGITransport`) and shared process-level `engine` initialization across test files.
+1. **Dynamic Multi-Agent Orchestration (Resolved):** `InvestigationSupervisor`, `TaskValidator`, `TaskDispatcher`, `TaskQueue`, `CompletionEngine`, and `AgentRegistry` now coordinate Email, File, Network, and Endpoint Log agents dynamically—including background `collect_host_network_snapshot` and `collect_windows_security_logs` when anomalies occur, and non-blocking `asyncio.to_thread` execution in `main.py`.
+2. **Live-First Mode (Resolved):** `ERI_OPERATING_MODE=live` starts with `0` fake incidents and `1` real local host; recorded demo scenarios are isolated behind `POST /api/replay/load`.
+3. **Database Migrations (Resolved):** `backend/app/database/migrations.py` handles additive schema migrations without dropping existing SQLite data.
+4. **Remaining HTTP Test Runner Issue (`backend/tests/test_eri.py`):** Starlette's `TestClient` `BlockingPortal` still hangs on Python 3.14 Windows; all 31 backend logic, collector, orchestration, and situational tests pass in `test_core_logic.py`, `test_evaluation_metrics.py`, `test_soc_orchestration.py`, `test_coordinated_intelligence.py`, `test_live_collectors.py`, and `test_real_world_situations.py`.

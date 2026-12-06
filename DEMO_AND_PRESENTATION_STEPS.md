@@ -23,12 +23,14 @@ Use this guide during your final presentation. For **every screen and step**, yo
 
 Open **two split terminals** in VS Code (`Ctrl + Shift + 5`):
 
-### Terminal 1 — Backend (FastAPI)
+### Terminal 1 — Backend (FastAPI — Live Mode by Default)
 ```powershell
 cd backend
 .\.venv\Scripts\Activate.ps1
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
+
+> **Note on Live Mode vs. Scenario Replay:** By default (`ERI_OPERATING_MODE=live`), ERI starts with `0` fake incidents and monitors your real host (`ERI-Monitored/`, `collector_inbox/`, `netstat`/DNS, Windows Event Logs). For a pre-populated demo, click **"Load Scenario Replay (Demo)"** on the Overview page (`POST /api/replay/load`).
 
 ### Terminal 2 — Frontend (React + Vite)
 ```powershell
@@ -102,12 +104,12 @@ Open **`http://localhost:5173`** in your browser.
 
 ---
 
-## Step 5: Bounded Multi-Agent Pipeline & Level 2 Collectors (`/agents/manage`)
+## Step 5: Agent Network, Investigation Workspace & Live Collectors (`/agent-network`, `/investigations`, `/agents/manage`)
 
 ### What to Click
-1. Open **Agent Management** (`/agents/manage`).
-2. Click **"Run Bounded Pipeline Test"**.
-3. Scroll to **Level 2 Autonomous Telemetry Collectors** and click **"Run All Live Collectors Now"** (or show `backend/ERI-Monitored/` and `python backend/collector/eri_collector.py --once`).
+1. Open **Agent Network** (`/agent-network`) → show the **4-Stage Live Pipeline Cards**, the **Cyber Situation Graph** (solid = observed/executed, dashed = proposed/inferred), the **5-Axis Risk Radar**, and the **Investigation Swimlane Timeline**.
+2. Open **Investigations** (`/investigations`) → click **`Run Network → Endpoint Chain`** to trigger live dynamic coordination (`PROPOSE → VALIDATE → DISPATCH → STATE UPDATE`).
+3. Open **Collectors & Agents** (`/agents/manage`) → click **`Run All Live Collectors Now`** (or drop a `.eml`/file into `ERI-Monitored/`).
 
 > **What to Speak:**
 > *"A major risk in multi-agent systems is uncontrolled cascading—for example, if an email contains 30 URLs, should it trigger 30 network scans? No. Our Bounded Orchestrator validates indicators, removes duplicates (`deduplicated`), ignores internal domains (`skipped_invalid`), gates on medium-or-higher risk, and enforces a strict cap of 3 follow-up indicators (`skipped_limit`) and a 5-second timeout, logging every step in `AgentCommLog`. Below that, our Level 2 Autonomous Collectors run every 30 seconds across four sources: an IMAP live email poller, a stable-file watcher on `ERI-Monitored/`, a host `netstat` socket snapshot, and Windows Event Logs—plus our standalone `eri_collector.py` endpoint script that buffers offline and streams over HTTP."*
