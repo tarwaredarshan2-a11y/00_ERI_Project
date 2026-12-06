@@ -29,6 +29,15 @@ export const Overview: React.FC = () => {
     refetchInterval: 15000,
   });
 
+  const { data: liveEvents = [] } = useQuery({
+    queryKey: ["overview-live-events"],
+    queryFn: () =>
+      apiFetch<{ finding_id: string; agent_name: string; source_id: string; title: string; severity: string; observed_at: string }[]>(
+        "/api/evidence"
+      ),
+    refetchInterval: 15000,
+  });
+
   const replayMutation = useMutation({
     mutationFn: () => apiFetch("/api/replay/load", { method: "POST" }),
     onSuccess: () => {
@@ -44,9 +53,13 @@ export const Overview: React.FC = () => {
       subtitle="Live monitoring across your organisation (Scenario Replay available on demand)."
     >
       <div className="flex items-center justify-between mb-4">
-        <span className="text-[11px] font-mono px-2.5 py-1 rounded bg-[#052E16] text-[#4ADE80] border border-[#166534]">
-          MODE: LIVE DATA (No Pre-Seeded Fake Incidents)
-        </span>
+        <div className="flex items-center gap-2 text-[12px] text-eri-secondary">
+          <span className="inline-block w-2 h-2 rounded-full bg-[#22C55E]" />
+          <span>System status: <strong className="text-eri-text">Monitoring</strong></span>
+          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-eri-surface border border-eri-border text-[#38BDF8]">
+            LIVE DATA
+          </span>
+        </div>
         <button
           onClick={() => replayMutation.mutate()}
           disabled={replayMutation.isPending}
@@ -266,6 +279,52 @@ export const Overview: React.FC = () => {
             </tbody>
           </table>
         </div>
+      </Card>
+
+      {/* Row 4: Live Event Stream */}
+      <Card>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-[16px] font-semibold text-eri-text">Live Event Stream</h2>
+          <Link
+            to="/agent-network"
+            className="inline-flex items-center gap-1 text-[13px] font-semibold text-eri-blue hover:underline"
+          >
+            Open Agent Network
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+        {liveEvents.length === 0 ? (
+          <p className="text-[12px] text-eri-secondary">
+            No live events ingested yet. Drop a file into <code>ERI-Monitored/</code> or run a live collector.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-eri-surface border-b border-eri-border text-[12px] font-semibold text-eri-secondary">
+                  <th className="py-2 px-3">Timestamp</th>
+                  <th className="py-2 px-3">Source</th>
+                  <th className="py-2 px-3">Event</th>
+                  <th className="py-2 px-3">Severity</th>
+                </tr>
+              </thead>
+              <tbody>
+                {liveEvents.slice(0, 8).map((ev) => (
+                  <tr key={ev.finding_id} className="h-[42px] border-b border-eri-border text-[12px]">
+                    <td className="px-3 text-eri-secondary whitespace-nowrap">
+                      {formatUtcTimestamp(ev.observed_at)}
+                    </td>
+                    <td className="px-3 font-mono text-eri-muted">{ev.source_id}</td>
+                    <td className="px-3 text-eri-text">{ev.title}</td>
+                    <td className="px-3">
+                      <SeverityBadge severity={ev.severity} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </MainLayout>
   );

@@ -13,6 +13,7 @@ import { FileSecurity } from "./pages/FileSecurity";
 import { NetworkSecurity } from "./pages/NetworkSecurity";
 import { LogAnalysis } from "./pages/LogAnalysis";
 import { AgentManagement } from "./pages/AgentManagement";
+import { AgentNetwork } from "./pages/AgentNetwork";
 import { CorrelationExplorer } from "./pages/CorrelationExplorer";
 import { Reports } from "./pages/Reports";
 import { Integrations } from "./pages/Integrations";
@@ -50,6 +51,7 @@ export const App: React.FC = () => (
         <Route path="/agents/network" element={<ProtectedRoute><NetworkSecurity /></ProtectedRoute>} />
         <Route path="/agents/log" element={<ProtectedRoute><LogAnalysis /></ProtectedRoute>} />
         <Route path="/agents/manage" element={<ProtectedRoute><AgentManagement /></ProtectedRoute>} />
+        <Route path="/agent-network" element={<ProtectedRoute><AgentNetwork /></ProtectedRoute>} />
         <Route path="/correlations" element={<ProtectedRoute><CorrelationExplorer /></ProtectedRoute>} />
         <Route path="/reports" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
         <Route path="/integrations" element={<ProtectedRoute><Integrations /></ProtectedRoute>} />

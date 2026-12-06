@@ -1,30 +1,34 @@
 /* ERI Design System v1.0 Tokens — Dark-first Navy & Light Theme + Multi-Agent Grading */
 :root,
 html.dark {
-  --eri-bg: #0B1220;
+  --eri-bg: #0B1120;
   --eri-sidebar: #0F172A;
-  --eri-surface: #111C2E;
-  --eri-card: #172337;
-  --eri-card-hover: #1E2C42;
-  --eri-input: #0D1727;
-  --eri-border: #29364A;
-  --eri-border-hover: #3B4F6B;
-  --eri-blue: #3B82F6;
-  --eri-blue-hover: #2563EB;
-  --eri-text: #F8FAFC;
+  --eri-surface: #111A2C;
+  --eri-card: #151F32;
+  --eri-card-hover: #1A2740;
+  --eri-input: #0D1526;
+  --eri-border: #263449;
+  --eri-border-hover: #364966;
+  --eri-blue: #38BDF8;
+  --eri-blue-hover: #0EA5E9;
+  --eri-text: #F1F5F9;
   --eri-secondary: #94A3B8;
   --eri-muted: #64748B;
 
-  /* Subtle enterprise surface grading (no flashy neon) */
-  --eri-card-gradient: linear-gradient(180deg, rgba(25, 38, 60, 0.96) 0%, rgba(19, 30, 48, 0.98) 100%);
-  --eri-surface-gradient: radial-gradient(circle at 15% 0%, rgba(59, 130, 246, 0.06) 0%, transparent 45%);
-  --eri-card-shadow: 0 2px 10px rgba(3, 7, 18, 0.35);
+  /* Clean enterprise SOC surfaces (no neon glow) */
+  --eri-card-gradient: linear-gradient(180deg, #151F32 0%, #121B2C 100%);
+  --eri-surface-gradient: none;
+  --eri-card-shadow: 0 1px 4px rgba(2, 6, 23, 0.45);
 
-  /* Agent identity accents */
-  --agent-email: #60A5FA;
-  --agent-file: #34D399;
-  --agent-network: #FBBF24;
-  --agent-log: #C4B5FD;
+  /* Severity & agent accents */
+  --sev-critical: #EF4444;
+  --sev-high: #F97316;
+  --sev-medium: #EAB308;
+  --sev-low: #22C55E;
+  --agent-email: #38BDF8;
+  --agent-file: #22C55E;
+  --agent-network: #EAB308;
+  --agent-log: #A78BFA;
 }
 
 html.light {

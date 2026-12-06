@@ -28,35 +28,36 @@ interface SidebarProps {
 
 const NAV_GROUPS = [
   {
-    label: "WORKSPACE",
+    label: "OVERVIEW",
     items: [
-      { to: "/", label: "Overview", icon: LayoutDashboard, showBadge: false },
+      { to: "/", label: "Dashboard", icon: LayoutDashboard, showBadge: false },
       { to: "/investigations", label: "Investigations", icon: ShieldCheck, showBadge: false },
       { to: "/incidents", label: "Incidents", icon: ShieldAlert, showBadge: true },
     ],
   },
   {
-    label: "SECURITY AGENTS",
-    items: [
-      { to: "/agents/email", label: "Email Security", icon: Mail, color: "#60A5FA" },
-      { to: "/agents/file", label: "File Security", icon: FileSearch, color: "#34D399" },
-      { to: "/agents/network", label: "Network Security", icon: Globe, color: "#FBBF24" },
-      { to: "/agents/log", label: "Log Analysis", icon: Terminal, color: "#C4B5FD" },
-    ],
-  },
-  {
     label: "INTELLIGENCE",
     items: [
-      { to: "/correlations", label: "Correlation Explorer", icon: Network },
-      { to: "/reports", label: "Reports & Analytics", icon: BarChart3 },
+      { to: "/agents/email", label: "Email Agent", icon: Mail, color: "#38BDF8" },
+      { to: "/agents/file", label: "File Agent", icon: FileSearch, color: "#22C55E" },
+      { to: "/agents/network", label: "Network Agent", icon: Globe, color: "#EAB308" },
+      { to: "/agents/log", label: "Log Agent", icon: Terminal, color: "#A78BFA" },
     ],
   },
   {
-    label: "ADMINISTRATION",
+    label: "COORDINATION",
     items: [
-      { to: "/agents/manage", label: "Agent Management", icon: Cpu },
-      { to: "/integrations", label: "Integrations", icon: Plug },
-      { to: "/users-devices", label: "Users & Devices", icon: Users },
+      { to: "/agent-network", label: "Agent Network", icon: Cpu },
+      { to: "/correlations", label: "Correlations", icon: Network },
+    ],
+  },
+  {
+    label: "MANAGEMENT",
+    items: [
+      { to: "/integrations", label: "Data Sources", icon: Plug },
+      { to: "/users-devices", label: "Devices", icon: Users },
+      { to: "/reports", label: "Audit Logs & Reports", icon: BarChart3 },
+      { to: "/agents/manage", label: "Collectors & Agents", icon: Cpu },
       { to: "/settings", label: "Settings", icon: Settings },
     ],
   },
