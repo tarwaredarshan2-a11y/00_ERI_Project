@@ -15,49 +15,23 @@ if str(BACKEND_DIR) not in sys.path:
 
 os.environ["DATABASE_URL"] = "sqlite:///./test_eri.db"
 
+from fastapi.testclient import TestClient  # noqa: E402
+from app.database.migrations import run_migrations  # noqa: E402
 from app.database.seed import seed_database  # noqa: E402
-from app.database.session import Base, SessionLocal, engine  # noqa: E402
+from app.database.session import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
-
-
-class _ASGIClient:
-    """Synchronous wrapper over httpx.ASGITransport to avoid Starlette BlockingPortal hangs."""
-
-    def request(self, method: str, url: str, **kwargs) -> httpx.Response:
-        async def _send() -> httpx.Response:
-            async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app),
-                base_url="http://testserver",
-            ) as ac:
-                return await ac.request(method, url, **kwargs)
-
-        return asyncio.run(_send())
-
-    def get(self, url: str, **kwargs) -> httpx.Response:
-        return self.request("GET", url, **kwargs)
-
-    def post(self, url: str, **kwargs) -> httpx.Response:
-        return self.request("POST", url, **kwargs)
-
-    def patch(self, url: str, **kwargs) -> httpx.Response:
-        return self.request("PATCH", url, **kwargs)
 
 
 @pytest.fixture(scope="module")
 def client():
-    db_file = Path("test_eri.db")
-    if db_file.exists():
-        db_file.unlink()
-    Base.metadata.create_all(bind=engine)
+    run_migrations(engine)
     db = SessionLocal()
     try:
         seed_database(db)
     finally:
         db.close()
-    yield _ASGIClient()
-    engine.dispose()
-    if db_file.exists():
-        db_file.unlink()
+    with TestClient(app) as tc:
+        yield tc
 
 
 def _auth_headers(client: _ASGIClient) -> dict[str, str]:

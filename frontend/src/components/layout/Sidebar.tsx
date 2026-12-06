@@ -31,6 +31,7 @@ const NAV_GROUPS = [
     label: "WORKSPACE",
     items: [
       { to: "/", label: "Overview", icon: LayoutDashboard, showBadge: false },
+      { to: "/investigations", label: "Investigations", icon: ShieldCheck, showBadge: false },
       { to: "/incidents", label: "Incidents", icon: ShieldAlert, showBadge: true },
     ],
   },

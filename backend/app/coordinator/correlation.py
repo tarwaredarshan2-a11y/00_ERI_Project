@@ -8,11 +8,73 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.models.db_models import AgentStatusRecord, EvidenceRecord, IncidentRecord
+from app.models.db_models import AgentStatusRecord, EvidenceLinkRecord, EvidenceRecord, IncidentRecord, InvestigationRecord
 from app.schemas.finding import FindingSchema
 
 CORRELATION_KEYS = ("domain", "file_hash", "user", "ip", "device")
 SEV_ORDER = {"informational": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
+
+
+def detect_duplicate_and_conflicting_evidence(evidence: list[EvidenceRecord]) -> dict[str, Any]:
+    """Identify duplicate evidence records and conflicting findings on shared entities."""
+    seen_hashes: dict[str, str] = {}
+    seen_sigs: dict[tuple[str, str, str], str] = {}
+    duplicates: list[dict[str, str]] = []
+    entity_observations: dict[tuple[str, str], list[EvidenceRecord]] = {}
+
+    for ev in evidence:
+        if ev.hash_ref:
+            if ev.hash_ref in seen_hashes:
+                duplicates.append(
+                    {
+                        "finding_id": ev.finding_id,
+                        "duplicate_of": seen_hashes[ev.hash_ref],
+                        "reason": f"Matching hash_ref {ev.hash_ref[:16]}...",
+                    }
+                )
+            else:
+                seen_hashes[ev.hash_ref] = ev.finding_id
+
+        entities = json.loads(ev.entities_json or "{}")
+        keys = _extract_key_values(entities)
+        primary_val = next(iter(keys.values()), "")
+        sig = (ev.agent_name, ev.finding_type, primary_val)
+        if primary_val:
+            if sig in seen_sigs and not ev.hash_ref:
+                duplicates.append(
+                    {
+                        "finding_id": ev.finding_id,
+                        "duplicate_of": seen_sigs[sig],
+                        "reason": f"Same agent/type/entity ({ev.agent_name}, {primary_val})",
+                    }
+                )
+            else:
+                seen_sigs[sig] = ev.finding_id
+
+        for k, v in keys.items():
+            entity_observations.setdefault((k, v), []).append(ev)
+
+    conflicts: list[dict[str, Any]] = []
+    for (k, v), rows in entity_observations.items():
+        if len(rows) < 2:
+            continue
+        sevs = {r.severity.lower() for r in rows}
+        has_high = bool(sevs & {"high", "critical"})
+        has_benign = bool(sevs & {"informational", "low"})
+        if has_high and has_benign:
+            conflicts.append(
+                {
+                    "entity_type": k,
+                    "entity_value": v,
+                    "findings": [
+                        {"finding_id": r.finding_id, "agent": r.agent_name, "severity": r.severity}
+                        for r in rows
+                    ],
+                    "reason": f"Conflicting severity assessments on {k}='{v}' across agents; requires analyst review.",
+                }
+            )
+
+    return {"duplicates": duplicates, "conflicts": conflicts}
 
 
 def _extract_key_values(entities: dict[str, Any]) -> dict[str, str]:
@@ -46,6 +108,9 @@ def persist_finding_and_correlate(db: Session, finding: FindingSchema) -> Eviden
         method=finding.method,
         hash_ref=finding.hash_ref,
         incident_id=finding.incident_id,
+        investigation_id=finding.investigation_id,
+        task_id=finding.task_id,
+        analysis_status=finding.analysis_status,
         schema_version=finding.schema_version,
     )
     db.add(ev_row)
@@ -153,6 +218,61 @@ def persist_finding_and_correlate(db: Session, finding: FindingSchema) -> Eviden
 
     db.commit()
     db.refresh(ev_row)
+
+    # Persist observed/inferred EvidenceLinkRecord edges and update investigation conflicts if linked
+    if ev_row.incident_id or ev_row.investigation_id:
+        inc_evidence = (
+            db.query(EvidenceRecord)
+            .filter(
+                EvidenceRecord.incident_id == ev_row.incident_id
+                if ev_row.incident_id
+                else EvidenceRecord.investigation_id == ev_row.investigation_id
+            )
+            .all()
+        )
+        analysis = detect_duplicate_and_conflicting_evidence(inc_evidence)
+        if ev_row.investigation_id and analysis["conflicts"]:
+            inv_row = (
+                db.query(InvestigationRecord)
+                .filter(InvestigationRecord.investigation_id == ev_row.investigation_id)
+                .first()
+            )
+            if inv_row:
+                inv_row.conflicting_findings_json = json.dumps(analysis["conflicts"])
+        entities = json.loads(ev_row.entities_json or "{}")
+        link_pairs: list[tuple[str, str, str, str, float, str]] = []
+        sender = entities.get("sender")
+        user = entities.get("user")
+        file_name = entities.get("file") or entities.get("file_hash")
+        domain = entities.get("domain")
+        ip = entities.get("ip")
+        device = entities.get("device")
+        if sender and user:
+            link_pairs.append((f"user:{sender}", f"user:{user}", "Sent to", "observed", 0.95, f"Observed in {ev_row.finding_id}"))
+        if file_name and user:
+            link_pairs.append((f"file:{file_name}", f"user:{user}", "Associated with", "inferred", 0.70, f"Inferred user-file link in {ev_row.finding_id}"))
+        if device and domain:
+            link_pairs.append((f"device:{device}", f"domain:{domain}", "Connected to", "observed", 0.90, f"Observed in {ev_row.finding_id}"))
+        if device and ip:
+            link_pairs.append((f"device:{device}", f"ip:{ip}", "Connected to", "observed", 0.90, f"Observed in {ev_row.finding_id}"))
+        for src_n, dst_n, rel, kind, conf, rsn in link_pairs:
+            db.add(
+                EvidenceLinkRecord(
+                    link_id=f"LNK-{uuid.uuid4().hex[:8].upper()}",
+                    organisation_id=ev_row.organisation_id,
+                    investigation_id=ev_row.investigation_id,
+                    incident_id=ev_row.incident_id,
+                    source_node=src_n[:160],
+                    target_node=dst_n[:160],
+                    relationship_type=rel,
+                    link_kind=kind,
+                    confidence=conf,
+                    reason=rsn,
+                    source_finding_id=ev_row.finding_id,
+                )
+            )
+        db.commit()
+
     return ev_row
 
 

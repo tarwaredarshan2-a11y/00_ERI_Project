@@ -367,10 +367,20 @@ def ingest_zeek_lines(db: Session, lines: list[str], organisation_id: str) -> di
             )
     if not events:
         return {"events_parsed": 0, "finding": None, "incident_id": None}
-    res = analyze_network_events(events=events, organisation_id=organisation_id, source_id="SRC-ZEEK-ADAPTER")
-    ev = persist_finding_and_correlate(db, res["finding"])
+    from app.coordinator.orchestrator import orchestrate_event_investigation
+
+    orch = orchestrate_event_investigation(
+        db=db,
+        organisation_id=organisation_id,
+        event_type="network",
+        payload={"events": events, "source_id": "SRC-ZEEK-ADAPTER"},
+        source_id="SRC-ZEEK-ADAPTER",
+        source_type="zeek_tsv",
+        title=f"Zeek network flow investigation ({len(events)} events)",
+    )
     return {
         "events_parsed": len(events),
-        "finding": res["finding"].model_dump(),
-        "incident_id": ev.incident_id,
+        "finding": orch["primary_finding"],
+        "incident_id": orch["incident_id"],
+        "investigation_id": orch["investigation_id"],
     }

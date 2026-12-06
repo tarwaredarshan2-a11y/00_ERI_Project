@@ -20,7 +20,7 @@ from app.collectors.local_collectors import (
     scan_inbox_directory,
 )
 from app.coordinator.correlation import persist_finding_and_correlate
-from app.coordinator.orchestrator import orchestrate_email_investigation
+from app.coordinator.orchestrator import orchestrate_email_investigation, orchestrate_event_investigation
 from app.core.security import get_current_user
 from app.database.session import get_db
 from app.models.db_models import AgentCommLog, AgentStatusRecord, EndpointDeviceRecord, EvidenceRecord, User
@@ -155,19 +155,24 @@ def run_network_analysis(
 ) -> dict[str, Any]:
     if not payload.events:
         raise HTTPException(status_code=400, detail="At least one network event is required")
-    result = analyze_network_events(
-        events=payload.events,
+    orch = orchestrate_event_investigation(
+        db=db,
         organisation_id=current_user.organisation_id,
+        event_type="network",
+        payload={"events": payload.events, "source_id": payload.source_id},
         source_id=payload.source_id,
+        source_type="manual_network_analyze",
+        title=f"Network flow investigation ({len(payload.events)} events)",
     )
-    ev = persist_finding_and_correlate(db, result["finding"])
     return {
-        "finding": result["finding"].model_dump(),
-        "incident_id": ev.incident_id,
-        "anomalies": result["anomalies"],
-        "events_analysed": result["events_analysed"],
-        "investigation_trace": result.get("investigation_trace", []),
-        "soc_report": result.get("soc_report", {}),
+        "finding": orch["primary_finding"],
+        "incident_id": orch["incident_id"],
+        "investigation_id": orch["investigation_id"],
+        "followup_findings": orch["followup_findings"],
+        "tasks": orch["tasks"],
+        "proposals": orch["proposals"],
+        "anomalies": orch["primary_finding"].get("summary", "").split("; ") if orch["primary_finding"] else [],
+        "events_analysed": len(payload.events),
     }
 
 
@@ -179,17 +184,24 @@ def run_log_analysis(
 ) -> dict[str, Any]:
     if not payload.events:
         raise HTTPException(status_code=400, detail="At least one endpoint log event is required")
-    result = analyze_log_events(
-        events=payload.events,
+    orch = orchestrate_event_investigation(
+        db=db,
         organisation_id=current_user.organisation_id,
+        event_type="endpoint_log",
+        payload={"events": payload.events, "source_id": payload.source_id},
         source_id=payload.source_id,
+        source_type="manual_log_analyze",
+        title=f"Endpoint log investigation ({len(payload.events)} events)",
     )
-    ev = persist_finding_and_correlate(db, result["finding"])
     return {
-        "finding": result["finding"].model_dump(),
-        "incident_id": ev.incident_id,
-        "detections": result["detections"],
-        "events_processed": result["events_processed"],
+        "finding": orch["primary_finding"],
+        "incident_id": orch["incident_id"],
+        "investigation_id": orch["investigation_id"],
+        "followup_findings": orch["followup_findings"],
+        "tasks": orch["tasks"],
+        "proposals": orch["proposals"],
+        "detections": orch["primary_finding"].get("summary", "").split("; ") if orch["primary_finding"] else [],
+        "events_processed": len(payload.events),
     }
 
 

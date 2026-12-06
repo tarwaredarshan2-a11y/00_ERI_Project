@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from app.coordinator.correlation import explain_incident_correlations
+from app.coordinator.report_builder import build_incident_report
 from app.coordinator.risk import calculate_incident_risk
 from app.core.security import get_current_user
 from app.database.session import get_db
@@ -249,31 +250,30 @@ def update_incident(
     return get_incident_detail(incident_id, db, current_user)
 
 
+@router.get("/{incident_id}/report")
+def get_incident_report(
+    incident_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    try:
+        return build_incident_report(db, incident_id, current_user.organisation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.get("/{incident_id}/export")
 def export_incident(
     incident_id: str,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Response:
-    detail = get_incident_detail(incident_id, db, current_user)
-    lines = [
-        f"# ERI Incident Investigation Report — {detail.incident_id}",
-        f"**Title:** {detail.title}",
-        f"**Severity:** {detail.severity.upper()} | **Status:** {detail.status} | **Confidence:** {detail.confidence}% ({detail.confidence_method})",
-        f"**Affected Entity:** {detail.affected_entity}",
-        "",
-        "## Investigation Summary",
-        f"- **What happened:** {detail.summary_what}",
-        f"- **Why suspicious:** {detail.summary_why}",
-        f"- **Confirmed:** {detail.summary_confirmed}",
-        f"- **Uncertain / Limitations:** {detail.summary_uncertain}",
-        "",
-        "## Evidence Chain",
-    ]
-    for f in detail.evidence:
-        lines.append(f"- [{f.finding_id}] ({f.agent_name}) {f.title} — {f.summary}")
+    try:
+        report = build_incident_report(db, incident_id, current_user.organisation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     return Response(
-        content="\n".join(lines),
+        content=report["markdown"],
         media_type="text/markdown",
         headers={"Content-Disposition": f'attachment; filename="{incident_id}-report.md"'},
     )

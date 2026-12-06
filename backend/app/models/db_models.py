@@ -76,6 +76,8 @@ class IncidentRecord(Base):
     summary_uncertain: Mapped[str] = mapped_column(Text, default="")
     recommended_actions_json: Mapped[str] = mapped_column(Text, default="[]")
     audit_history_json: Mapped[str] = mapped_column(Text, default="[]")
+    investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    resolution_summary: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
@@ -104,6 +106,9 @@ class EvidenceRecord(Base):
     incident_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("incidents.incident_id"), nullable=True, index=True
     )
+    investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    task_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    analysis_status: Mapped[str] = mapped_column(String(32), default="completed")
     schema_version: Mapped[str] = mapped_column(String(16), default="1.0")
 
 
@@ -191,3 +196,158 @@ class AllowedEmailInvite(Base):
     invited_by: Mapped[str] = mapped_column(String(160), nullable=False)
     used: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class InvestigationRecord(Base):
+    __tablename__ = "investigations"
+
+    investigation_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    incident_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    orchestration_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), default="NEW", index=True)
+    analysis_verdict: Mapped[str] = mapped_column(String(32), default="completed")
+    initial_event_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    initial_event_json: Mapped[str] = mapped_column(Text, default="{}")
+    indicators_json: Mapped[str] = mapped_column(Text, default="[]")
+    missing_telemetry_json: Mapped[str] = mapped_column(Text, default="[]")
+    conflicting_findings_json: Mapped[str] = mapped_column(Text, default="[]")
+    completion_checks_json: Mapped[str] = mapped_column(Text, default="{}")
+    guardrails_json: Mapped[str] = mapped_column(Text, default="{}")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class SecurityEventRecord(Base):
+    __tablename__ = "security_events"
+
+    event_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(64), default="SRC-MANUAL")
+    source_type: Mapped[str] = mapped_column(String(48), default="manual_submission")
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    indicators_json: Mapped[str] = mapped_column(Text, default="[]")
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class AgentTaskProposalRecord(Base):
+    __tablename__ = "agent_task_proposals"
+
+    proposal_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    investigation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    from_agent: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_agent: Mapped[str] = mapped_column(String(64), nullable=False)
+    indicator_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    indicator_value: Mapped[str] = mapped_column(String(240), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    priority: Mapped[str] = mapped_column(String(24), default="medium")
+    depth: Mapped[int] = mapped_column(Integer, default=1)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    validation_status: Mapped[str] = mapped_column(String(40), default="pending")
+    validation_reason: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class AgentTaskRecord(Base):
+    __tablename__ = "agent_tasks"
+
+    task_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    investigation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    proposal_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    agent_name: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    task_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    indicator_type: Mapped[str] = mapped_column(String(48), default="")
+    indicator_value: Mapped[str] = mapped_column(String(240), default="")
+    priority: Mapped[str] = mapped_column(String(24), default="medium")
+    depth: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    result_finding_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentMessageRecord(Base):
+    __tablename__ = "agent_messages"
+
+    message_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    investigation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    from_agent: Mapped[str] = mapped_column(String(64), nullable=False)
+    to_agent: Mapped[str] = mapped_column(String(64), nullable=False)
+    message_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    task_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    content_json: Mapped[str] = mapped_column(Text, default="{}")
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class EvidenceLinkRecord(Base):
+    __tablename__ = "evidence_links"
+
+    link_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    incident_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    source_node: Mapped[str] = mapped_column(String(160), nullable=False)
+    target_node: Mapped[str] = mapped_column(String(160), nullable=False)
+    relationship_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    link_kind: Mapped[str] = mapped_column(String(24), default="observed")
+    confidence: Mapped[float] = mapped_column(Float, default=0.85)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    source_finding_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ResponseActionRecord(Base):
+    __tablename__ = "response_actions"
+
+    action_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    incident_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    action_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    target: Mapped[str] = mapped_column(String(240), default="")
+    priority: Mapped[str] = mapped_column(String(24), default="medium")
+    risk_impact: Mapped[str] = mapped_column(String(24), default="medium")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    expected_impact: Mapped[str] = mapped_column(Text, default="")
+    rollback_guidance: Mapped[str] = mapped_column(Text, default="")
+    approval_required: Mapped[bool] = mapped_column(Boolean, default=True)
+    required_role: Mapped[str] = mapped_column(String(32), default="admin")
+    approval_status: Mapped[str] = mapped_column(String(32), default="pending_approval")
+    approved_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=True)
+    execution_status: Mapped[str] = mapped_column(String(32), default="not_executed")
+    execution_result: Mapped[str] = mapped_column(Text, default="")
+    verification_status: Mapped[str] = mapped_column(String(32), default="unverified")
+    verification_details: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class AuditEventRecord(Base):
+    __tablename__ = "audit_events"
+
+    audit_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    incident_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    actor: Mapped[str] = mapped_column(String(120), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    details: Mapped[str] = mapped_column(Text, default="")
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

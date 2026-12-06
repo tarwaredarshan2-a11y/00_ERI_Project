@@ -105,3 +105,17 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive"
         )
     return user
+
+
+def require_roles(*allowed_roles: str):
+    """FastAPI dependency enforcing role-based access control."""
+
+    def _checker(current_user: User = Depends(get_current_user)) -> User:
+        if current_user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Role '{current_user.role}' is not authorized; requires one of {list(allowed_roles)}.",
+            )
+        return current_user
+
+    return _checker

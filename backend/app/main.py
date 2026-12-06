@@ -8,11 +8,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import agents, auth, evidence, incidents, integrations, overview
+from app.api.routes import agents, auth, evidence, incidents, integrations, investigations, overview, responses
 from app.collectors.local_collectors import run_all_collectors
 from app.core.config import settings
+from app.database.migrations import run_migrations
 from app.database.seed import seed_database
-from app.database.session import Base, SessionLocal, engine
+from app.database.session import SessionLocal, engine
 
 
 async def _background_collector_loop() -> None:
@@ -31,7 +32,7 @@ async def _background_collector_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(bind=engine)
+    run_migrations(engine)
     db = SessionLocal()
     try:
         seed_database(db)
@@ -68,6 +69,8 @@ app.include_router(incidents.router)
 app.include_router(agents.router)
 app.include_router(evidence.router)
 app.include_router(integrations.router)
+app.include_router(investigations.router)
+app.include_router(responses.router)
 
 
 @app.get("/health")

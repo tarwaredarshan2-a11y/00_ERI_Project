@@ -1,0 +1,311 @@
+"""Investigation Workspace, Event Ingestion, Task History, and Source Health routes."""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.agents.registry import DEFAULT_AGENT_REGISTRY
+from app.coordinator.correlation import build_correlation_graph
+from app.coordinator.supervisor import InvestigationSupervisor
+from app.core.security import get_current_user
+from app.database.session import get_db
+from app.ingestion.adapters import get_data_source_health, normalize_ingestion_event
+from app.models.db_models import (
+    AgentMessageRecord,
+    AgentTaskProposalRecord,
+    AgentTaskRecord,
+    AuditEventRecord,
+    EvidenceRecord,
+    InvestigationRecord,
+    User,
+)
+
+router = APIRouter(prefix="/api", tags=["investigations"])
+
+
+class IngestEventRequest(BaseModel):
+    event_type: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+    source_id: str = "SRC-API-INGEST"
+    source_type: str = "api_adapter"
+    title: str | None = None
+    is_synthetic: bool = False
+    timestamp: str | None = None
+    auto_investigate: bool = True
+
+
+@router.get("/sources/health")
+def data_sources_health(current_user: User = Depends(get_current_user)) -> list[dict[str, Any]]:
+    return get_data_source_health()
+
+
+@router.get("/agents/capabilities")
+def agent_capabilities(current_user: User = Depends(get_current_user)) -> list[dict[str, Any]]:
+    return [c.model_dump() for c in DEFAULT_AGENT_REGISTRY.list_agents()]
+
+
+@router.get("/agents/activity")
+def agent_activity_monitor(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    tasks = (
+        db.query(AgentTaskRecord)
+        .filter(AgentTaskRecord.organisation_id == current_user.organisation_id)
+        .order_by(AgentTaskRecord.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    proposals = (
+        db.query(AgentTaskProposalRecord)
+        .filter(AgentTaskProposalRecord.organisation_id == current_user.organisation_id)
+        .order_by(AgentTaskProposalRecord.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    return {
+        "tasks": [
+            {
+                "task_id": t.task_id,
+                "investigation_id": t.investigation_id,
+                "agent_name": t.agent_name,
+                "task_type": t.task_type,
+                "indicator_type": t.indicator_type,
+                "indicator_value": t.indicator_value,
+                "priority": t.priority,
+                "depth": t.depth,
+                "status": t.status,
+                "result_finding_id": t.result_finding_id,
+                "error_message": t.error_message,
+                "duration_ms": t.duration_ms,
+                "created_at": t.created_at,
+            }
+            for t in tasks
+        ],
+        "proposals": [
+            {
+                "proposal_id": p.proposal_id,
+                "investigation_id": p.investigation_id,
+                "from_agent": p.from_agent,
+                "target_agent": p.target_agent,
+                "indicator_type": p.indicator_type,
+                "indicator_value": p.indicator_value,
+                "reason": p.reason,
+                "validation_status": p.validation_status,
+                "validation_reason": p.validation_reason,
+                "created_at": p.created_at,
+            }
+            for p in proposals
+        ],
+    }
+
+
+@router.post("/events/ingest")
+def ingest_security_event(
+    req: IngestEventRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    try:
+        event = normalize_ingestion_event(
+            event_type=req.event_type,
+            payload=req.payload,
+            organisation_id=current_user.organisation_id,
+            source_id=req.source_id,
+            source_type=req.source_type,
+            is_synthetic=req.is_synthetic,
+            timestamp=req.timestamp,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not req.auto_investigate:
+        return {"status": "normalized", "event": event.model_dump()}
+
+    supervisor = InvestigationSupervisor(db=db)
+    return supervisor.run_investigation(event=event, title=req.title)
+
+
+@router.post("/investigations")
+def create_investigation(
+    req: IngestEventRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    return ingest_security_event(req=req, db=db, current_user=current_user)
+
+
+@router.get("/investigations")
+def list_investigations(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    rows = (
+        db.query(InvestigationRecord)
+        .filter(InvestigationRecord.organisation_id == current_user.organisation_id)
+        .order_by(InvestigationRecord.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    return [
+        {
+            "investigation_id": r.investigation_id,
+            "incident_id": r.incident_id,
+            "orchestration_id": r.orchestration_id,
+            "title": r.title,
+            "status": r.status,
+            "analysis_verdict": r.analysis_verdict,
+            "initial_event_type": r.initial_event_type,
+            "summary": r.summary,
+            "completion_checks": json.loads(r.completion_checks_json or "{}"),
+            "created_at": r.created_at,
+            "updated_at": r.updated_at,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/investigations/{investigation_id}")
+def get_investigation_detail(
+    investigation_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    inv = (
+        db.query(InvestigationRecord)
+        .filter(
+            InvestigationRecord.investigation_id == investigation_id,
+            InvestigationRecord.organisation_id == current_user.organisation_id,
+        )
+        .first()
+    )
+    if not inv:
+        raise HTTPException(status_code=404, detail="Investigation not found")
+
+    tasks = (
+        db.query(AgentTaskRecord)
+        .filter(AgentTaskRecord.investigation_id == investigation_id)
+        .order_by(AgentTaskRecord.created_at.asc())
+        .all()
+    )
+    proposals = (
+        db.query(AgentTaskProposalRecord)
+        .filter(AgentTaskProposalRecord.investigation_id == investigation_id)
+        .order_by(AgentTaskProposalRecord.created_at.asc())
+        .all()
+    )
+    messages = (
+        db.query(AgentMessageRecord)
+        .filter(AgentMessageRecord.investigation_id == investigation_id)
+        .order_by(AgentMessageRecord.timestamp.asc())
+        .all()
+    )
+    evidence = (
+        db.query(EvidenceRecord)
+        .filter(EvidenceRecord.investigation_id == investigation_id)
+        .order_by(EvidenceRecord.event_time.asc())
+        .all()
+    )
+    audits = (
+        db.query(AuditEventRecord)
+        .filter(AuditEventRecord.investigation_id == investigation_id)
+        .order_by(AuditEventRecord.timestamp.asc())
+        .all()
+    )
+    graph = build_correlation_graph(db, incident_id=inv.incident_id, organisation_id=current_user.organisation_id)
+
+    return {
+        "investigation_id": inv.investigation_id,
+        "incident_id": inv.incident_id,
+        "orchestration_id": inv.orchestration_id,
+        "title": inv.title,
+        "status": inv.status,
+        "analysis_verdict": inv.analysis_verdict,
+        "initial_event_type": inv.initial_event_type,
+        "summary": inv.summary,
+        "indicators": json.loads(inv.indicators_json or "[]"),
+        "missing_telemetry": json.loads(inv.missing_telemetry_json or "[]"),
+        "conflicting_findings": json.loads(inv.conflicting_findings_json or "[]"),
+        "completion_checks": json.loads(inv.completion_checks_json or "{}"),
+        "guardrails": json.loads(inv.guardrails_json or "{}"),
+        "tasks": [
+            {
+                "task_id": t.task_id,
+                "proposal_id": t.proposal_id,
+                "agent_name": t.agent_name,
+                "task_type": t.task_type,
+                "indicator_type": t.indicator_type,
+                "indicator_value": t.indicator_value,
+                "priority": t.priority,
+                "depth": t.depth,
+                "status": t.status,
+                "result_finding_id": t.result_finding_id,
+                "error_message": t.error_message,
+                "attempts": t.attempts,
+                "duration_ms": t.duration_ms,
+                "created_at": t.created_at,
+                "completed_at": t.completed_at,
+            }
+            for t in tasks
+        ],
+        "proposals": [
+            {
+                "proposal_id": p.proposal_id,
+                "from_agent": p.from_agent,
+                "target_agent": p.target_agent,
+                "indicator_type": p.indicator_type,
+                "indicator_value": p.indicator_value,
+                "reason": p.reason,
+                "priority": p.priority,
+                "depth": p.depth,
+                "validation_status": p.validation_status,
+                "validation_reason": p.validation_reason,
+                "created_at": p.created_at,
+            }
+            for p in proposals
+        ],
+        "messages": [
+            {
+                "message_id": m.message_id,
+                "from_agent": m.from_agent,
+                "to_agent": m.to_agent,
+                "message_type": m.message_type,
+                "task_id": m.task_id,
+                "content": json.loads(m.content_json or "{}"),
+                "timestamp": m.timestamp,
+            }
+            for m in messages
+        ],
+        "findings": [
+            {
+                "finding_id": e.finding_id,
+                "evidence_id": e.evidence_id,
+                "agent_name": e.agent_name,
+                "severity": e.severity,
+                "confidence": e.confidence,
+                "title": e.title,
+                "summary": e.summary,
+                "analysis_status": e.analysis_status,
+                "entities": json.loads(e.entities_json or "{}"),
+                "event_time": e.event_time,
+            }
+            for e in evidence
+        ],
+        "graph": graph,
+        "audit_events": [
+            {
+                "audit_id": a.audit_id,
+                "actor": a.actor,
+                "event_type": a.event_type,
+                "details": a.details,
+                "timestamp": a.timestamp,
+            }
+            for a in audits
+        ],
+        "created_at": inv.created_at,
+        "updated_at": inv.updated_at,
+    }

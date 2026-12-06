@@ -7,6 +7,7 @@ import { RequestAccess } from "./pages/RequestAccess";
 import { Overview } from "./pages/Overview";
 import { Incidents } from "./pages/Incidents";
 import { IncidentDetails } from "./pages/IncidentDetails";
+import { InvestigationWorkspace } from "./pages/InvestigationWorkspace";
 import { EmailSecurity } from "./pages/EmailSecurity";
 import { FileSecurity } from "./pages/FileSecurity";
 import { NetworkSecurity } from "./pages/NetworkSecurity";
@@ -43,6 +44,7 @@ export const App: React.FC = () => (
         <Route path="/" element={<ProtectedRoute><Overview /></ProtectedRoute>} />
         <Route path="/incidents" element={<ProtectedRoute><Incidents /></ProtectedRoute>} />
         <Route path="/incidents/:id" element={<ProtectedRoute><IncidentDetails /></ProtectedRoute>} />
+        <Route path="/investigations" element={<ProtectedRoute><InvestigationWorkspace /></ProtectedRoute>} />
         <Route path="/agents/email" element={<ProtectedRoute><EmailSecurity /></ProtectedRoute>} />
         <Route path="/agents/file" element={<ProtectedRoute><FileSecurity /></ProtectedRoute>} />
         <Route path="/agents/network" element={<ProtectedRoute><NetworkSecurity /></ProtectedRoute>} />

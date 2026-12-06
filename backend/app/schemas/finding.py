@@ -27,4 +27,7 @@ class FindingSchema(BaseModel):
     method: str
     hash_ref: str | None = None
     incident_id: str | None = None
+    investigation_id: str | None = None
+    task_id: str | None = None
+    analysis_status: str = "completed"
     schema_version: str = "1.0"
