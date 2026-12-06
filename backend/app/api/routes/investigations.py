@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.agents.registry import DEFAULT_AGENT_REGISTRY
 from app.coordinator.correlation import build_correlation_graph
 from app.coordinator.supervisor import InvestigationSupervisor
-from app.core.config import settings
+from app.core.config import resolve_local_data_organisation_id, settings
 from app.core.security import get_current_user
 from app.database.seed import seed_replay_scenario_data
 from app.database.session import get_db
@@ -56,7 +56,7 @@ def data_sources_health(
         "windows_event_log",
         "endpoint_collector",
     }
-    configured_for_user = current_user.organisation_id == settings.local_data_organisation_id
+    configured_for_user = current_user.organisation_id == resolve_local_data_organisation_id()
     if not configured_for_user:
         for item in base:
             if item["id"] in local_source_ids:
@@ -97,6 +97,27 @@ def data_sources_health(
                     "capabilities": json.loads(rec.capabilities_json or "[]"),
                 }
             )
+    gmail_rec = persisted.get(f"{current_user.organisation_id}:gmail_oauth_poller")
+    if gmail_rec:
+        base.append(
+            {
+                "id": "gmail_oauth_poller",
+                "name": gmail_rec.name,
+                "status": "live" if gmail_rec.health_state in ("connected_collecting", "connected_no_new_events") else gmail_rec.health_state,
+                "mode": "live_oauth",
+                "details": gmail_rec.last_error or "Read-only Gmail OAuth mailbox polling with history cursor sync.",
+                "configured": gmail_rec.configured,
+                "authenticated": gmail_rec.authenticated,
+                "running": gmail_rec.running,
+                "health_state": gmail_rec.health_state,
+                "permission_status": gmail_rec.permission_status,
+                "last_heartbeat": gmail_rec.last_heartbeat,
+                "last_success": gmail_rec.last_success,
+                "last_error": gmail_rec.last_error,
+                "events_collected_total": gmail_rec.events_collected_total,
+                "capabilities": json.loads(gmail_rec.capabilities_json or "[]"),
+            }
+        )
     return base
 
 

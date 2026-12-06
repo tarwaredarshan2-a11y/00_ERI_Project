@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.db_models import GmailAccountRecord, GmailMessageRecord, GmailOAuthStateRecord
+from app.models.db_models import CollectorHealthRecord, GmailAccountRecord, GmailMessageRecord, GmailOAuthStateRecord
 
 logger = logging.getLogger(__name__)
 GOOGLE_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -228,6 +228,47 @@ def serialize_account(account: GmailAccountRecord) -> dict[str, Any]:
     }
 
 
+def _update_gmail_collector_health(
+    db: Session,
+    organisation_id: str,
+    health_state: str,
+    last_error: str = "",
+    events_delta: int = 0,
+    authenticated: bool = True,
+) -> None:
+    now = datetime.now(timezone.utc)
+    cid = f"{organisation_id}:gmail_oauth_poller"
+    row = db.query(CollectorHealthRecord).filter(CollectorHealthRecord.collector_id == cid).first()
+    if row is None:
+        row = CollectorHealthRecord(
+            collector_id=cid,
+            organisation_id=organisation_id,
+            name="Gmail OAuth Live Poller (Read-Only)",
+            configured=True,
+            authenticated=authenticated,
+            running=authenticated,
+            health_state=health_state,
+            permission_status="gmail_readonly_granted" if authenticated else "reauth_required",
+            last_heartbeat=now,
+            last_success=now if not last_error and health_state in ("connected_collecting", "connected_no_new_events") else None,
+            last_error=last_error,
+            events_collected_total=max(0, events_delta),
+            capabilities_json=json.dumps(["gmail_readonly_api", "history_cursor_sync", "attachment_extraction"]),
+        )
+        db.add(row)
+    else:
+        row.configured = True
+        row.authenticated = authenticated
+        row.running = authenticated
+        row.health_state = health_state
+        row.permission_status = "gmail_readonly_granted" if authenticated else "reauth_required"
+        row.last_heartbeat = now
+        if not last_error and health_state in ("connected_collecting", "connected_no_new_events"):
+            row.last_success = now
+        row.last_error = last_error
+        row.events_collected_total = (row.events_collected_total or 0) + max(0, events_delta)
+
+
 def poll_gmail_account(db: Session, account: GmailAccountRecord) -> dict[str, Any]:
     """Consume only messages added after the persisted Gmail history cursor."""
     from app.coordinator.orchestrator import orchestrate_email_investigation
@@ -360,6 +401,14 @@ def poll_gmail_account(db: Session, account: GmailAccountRecord) -> dict[str, An
         f"{len(failures)} message(s) failed processing; see message records." if failures else ""
     )
     account.updated_at = account.last_polled_at
+    _update_gmail_collector_health(
+        db,
+        organisation_id=account.organisation_id,
+        health_state="collection_error" if failures else ("connected_collecting" if processed_count else "connected_no_new_events"),
+        last_error=account.last_error,
+        events_delta=processed_count,
+        authenticated=True,
+    )
     db.commit()
     return {
         "account_id": account.account_id,
@@ -392,6 +441,13 @@ def poll_connected_gmail_accounts(
             if "refresh token" in account.last_error.lower():
                 account.status = "reauth_required"
             account.updated_at = account.last_polled_at
+            _update_gmail_collector_health(
+                db,
+                organisation_id=account.organisation_id,
+                health_state="configured_not_authenticated" if account.status == "reauth_required" else "source_unavailable",
+                last_error=account.last_error,
+                authenticated=account.status != "reauth_required",
+            )
             db.commit()
             results.append(
                 {

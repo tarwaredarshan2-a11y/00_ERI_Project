@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import agents, auth, evidence, gmail, incidents, integrations, investigations, overview, responses
 from app.collectors.local_collectors import run_all_collectors
-from app.core.config import settings
+from app.core.config import resolve_local_data_organisation_id, settings
 from app.database.migrations import run_migrations
 from app.database.seed import seed_database
 from app.database.session import SessionLocal, engine
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 def _run_collectors_once(poll_gmail: bool = True) -> None:
     db = SessionLocal()
     try:
-        organisation_id = settings.local_data_organisation_id
+        organisation_id = resolve_local_data_organisation_id()
         if settings.auto_collector_enabled and organisation_id:
             organisation = (
                 db.query(Organisation)

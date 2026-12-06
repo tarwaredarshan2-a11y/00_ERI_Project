@@ -73,3 +73,12 @@ if settings.platform_owner_password and len(settings.platform_owner_password) < 
     raise RuntimeError("PLATFORM_OWNER_PASSWORD must be at least 12 characters.")
 settings.quarantine_dir.mkdir(parents=True, exist_ok=True)
 settings.monitored_folder_path.mkdir(parents=True, exist_ok=True)
+
+
+def resolve_local_data_organisation_id() -> str:
+    """Return the configured local-collector organisation, or ORG-PLATFORM when an owner is configured."""
+    if settings.local_data_organisation_id:
+        return settings.local_data_organisation_id
+    if settings.platform_owner_email:
+        return "ORG-PLATFORM"
+    return ""

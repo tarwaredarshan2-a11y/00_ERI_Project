@@ -173,3 +173,88 @@ def test_explicit_scenario_replay_loads_on_demand(live_db) -> None:
     added = seed_replay_scenario_data(live_db)
     assert added["incidents_added"] >= 1
     assert live_db.query(IncidentRecord).filter(IncidentRecord.incident_id == "INC-2026-001").first() is not None
+
+
+def test_gmail_tenant_isolation_and_org_admin_access(live_db) -> None:
+    from datetime import datetime, timedelta, timezone
+    from fastapi import HTTPException
+    from app.api.routes.gmail import gmail_status, start_gmail_oauth
+    from app.core.security import require_roles
+    from app.models.db_models import GmailAccountRecord, User
+
+    live_db.add(Organisation(id="ORG-A", name="Org A", domain="org-a.invalid", settings_json="{}"))
+    live_db.add(Organisation(id="ORG-B", name="Org B", domain="org-b.invalid", settings_json="{}"))
+    live_db.flush()
+    admin_a = User(
+        email="admin-a@org-a.invalid",
+        full_name="Admin A",
+        password_hash="pbkdf2_sha256$1$aa$bb",
+        role="admin",
+        organisation_id="ORG-A",
+        is_active=True,
+    )
+    admin_b = User(
+        email="admin-b@org-b.invalid",
+        full_name="Admin B",
+        password_hash="pbkdf2_sha256$1$aa$bb",
+        role="admin",
+        organisation_id="ORG-B",
+        is_active=True,
+    )
+    viewer_a = User(
+        email="viewer-a@org-a.invalid",
+        full_name="Viewer A",
+        password_hash="pbkdf2_sha256$1$aa$bb",
+        role="viewer",
+        organisation_id="ORG-A",
+        is_active=True,
+    )
+    live_db.add_all([admin_a, admin_b, viewer_a])
+    live_db.flush()
+
+    live_db.add(
+        GmailAccountRecord(
+            account_id="GMAIL-ORGA-1",
+            organisation_id="ORG-A",
+            owner_user_id=admin_a.id,
+            email="secops@org-a.invalid",
+            access_token_ciphertext="enc",
+            refresh_token_ciphertext="enc",
+            token_expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+            history_id="1001",
+            scopes_json='["https://www.googleapis.com/auth/gmail.readonly"]',
+            status="connected",
+            last_error="",
+        )
+    )
+    live_db.commit()
+
+    status_a = gmail_status(db=live_db, current_user=admin_a)
+    status_b = gmail_status(db=live_db, current_user=admin_b)
+    assert len(status_a["accounts"]) == 1
+    assert status_a["accounts"][0]["email"] == "secops@org-a.invalid"
+    assert status_b["accounts"] == []
+
+    checker = require_roles("platform_owner", "admin", "analyst")
+    assert checker(admin_a).email == "admin-a@org-a.invalid"
+    with pytest.raises(HTTPException) as exc_info:
+        checker(viewer_a)
+    assert exc_info.value.status_code == 403
+
+
+def test_resolve_local_data_organisation_id(monkeypatch) -> None:
+    from dataclasses import replace
+    import app.core.config as cfg
+
+    monkeypatch.setattr(
+        cfg,
+        "settings",
+        replace(cfg.settings, local_data_organisation_id="", platform_owner_email="owner@example.com"),
+    )
+    assert cfg.resolve_local_data_organisation_id() == "ORG-PLATFORM"
+    monkeypatch.setattr(
+        cfg,
+        "settings",
+        replace(cfg.settings, local_data_organisation_id="ORG-CUSTOM", platform_owner_email="owner@example.com"),
+    )
+    assert cfg.resolve_local_data_organisation_id() == "ORG-CUSTOM"

@@ -56,6 +56,7 @@ LAST_RUN_SUMMARY: dict[str, Any] = {
 }
 
 TCP_LINE_RE = re.compile(r"^\s*TCP\s+(\S+):(\d+)\s+(\S+):(\d+)\s+ESTABLISHED\s+(\d+)?", re.IGNORECASE)
+UDP_LINE_RE = re.compile(r"^\s*UDP\s+(\S+):(\d+)\s+(\S+):(\S+)\s+(\d+)?", re.IGNORECASE)
 logger = logging.getLogger(__name__)
 
 
@@ -621,28 +622,52 @@ def collect_host_network_snapshot(db: Session, organisation_id: str) -> dict[str
         process_ids: set[int] = set()
         for line in proc.stdout.splitlines():
             m = TCP_LINE_RE.match(line)
-            if not m:
+            if m:
+                src_ip, _, dst_ip, dst_port_str, pid_raw = m.groups()
+                if dst_ip in ("127.0.0.1", "::1", "0.0.0.0", "[::1]") or dst_ip.startswith("127."):
+                    continue
+                dst_port = int(dst_port_str)
+                if (dst_ip, dst_port) in seen_pairs:
+                    continue
+                seen_pairs.add((dst_ip, dst_port))
+                if pid_raw and pid_raw.isdigit():
+                    process_ids.add(int(pid_raw))
+                events.append(
+                    {
+                        "src_ip": src_ip,
+                        "dst_ip": dst_ip,
+                        "dst_port": dst_port,
+                        "protocol": "TCP",
+                        "device": hostname,
+                        "bytes_out": 0,
+                        "process_id": int(pid_raw) if pid_raw and pid_raw.isdigit() else None,
+                    }
+                )
                 continue
-            src_ip, _, dst_ip, dst_port_str, pid_raw = m.groups()
-            if dst_ip in ("127.0.0.1", "::1", "0.0.0.0", "[::1]") or dst_ip.startswith("127."):
-                continue
-            dst_port = int(dst_port_str)
-            if (dst_ip, dst_port) in seen_pairs:
-                continue
-            seen_pairs.add((dst_ip, dst_port))
-            if pid_raw and pid_raw.isdigit():
-                process_ids.add(int(pid_raw))
-            events.append(
-                {
-                    "src_ip": src_ip,
-                    "dst_ip": dst_ip,
-                    "dst_port": dst_port,
-                    "protocol": "TCP",
-                    "device": hostname,
-                    "bytes_out": 0,
-                    "process_id": int(pid_raw) if pid_raw and pid_raw.isdigit() else None,
-                }
-            )
+            u = UDP_LINE_RE.match(line)
+            if u and len(events) < 25:
+                src_ip, src_port_str, dst_ip, dst_port_str, pid_raw = u.groups()
+                if src_ip in ("127.0.0.1", "::1", "[::1]") or src_ip.startswith("127."):
+                    continue
+                if dst_ip == "*" and dst_port_str == "*":
+                    continue
+                dst_port = int(dst_port_str) if dst_port_str.isdigit() else int(src_port_str)
+                if (dst_ip, dst_port) in seen_pairs:
+                    continue
+                seen_pairs.add((dst_ip, dst_port))
+                if pid_raw and pid_raw.isdigit():
+                    process_ids.add(int(pid_raw))
+                events.append(
+                    {
+                        "src_ip": src_ip,
+                        "dst_ip": dst_ip,
+                        "dst_port": dst_port,
+                        "protocol": "UDP",
+                        "device": hostname,
+                        "bytes_out": 0,
+                        "process_id": int(pid_raw) if pid_raw and pid_raw.isdigit() else None,
+                    }
+                )
         if os.name == "nt" and process_ids:
             ids_arg = ",".join(str(pid) for pid in sorted(process_ids))
             ps_processes = (
@@ -829,14 +854,20 @@ def collect_windows_security_logs(db: Session, organisation_id: str) -> dict[str
         ps_ev = r"""
 $ErrorActionPreference = 'Stop'
 $channels = @(
-  @{ Name = 'Security'; Ids = @(4624, 4625, 4688, 4663, 1102) },
-  @{ Name = 'Microsoft-Windows-Sysmon/Operational'; Ids = @(1, 3, 11, 22) }
+  @{ Name = 'Application'; Levels = @(1, 2, 3); Max = 5 },
+  @{ Name = 'System'; Ids = @(7045, 7036, 1074, 6008, 20001, 20003); Max = 5 },
+  @{ Name = 'Microsoft-Windows-Windows Defender/Operational'; Ids = @(1116, 1117, 1118, 1119, 5001, 5007); Max = 5 },
+  @{ Name = 'Security'; Ids = @(4624, 4625, 4688, 4663, 1102); Max = 10 },
+  @{ Name = 'Microsoft-Windows-Sysmon/Operational'; Ids = @(1, 3, 11, 22); Max = 10 }
 )
 $records = @()
 $errors = @()
 foreach ($channel in $channels) {
   try {
-    Get-WinEvent -FilterHashtable @{ LogName = $channel.Name; Id = $channel.Ids } -MaxEvents 10 -ErrorAction Stop |
+    $filter = @{ LogName = $channel.Name }
+    if ($channel.Ids) { $filter['Id'] = $channel.Ids }
+    if ($channel.Levels) { $filter['Level'] = $channel.Levels }
+    Get-WinEvent -FilterHashtable $filter -MaxEvents $channel.Max -ErrorAction Stop |
       ForEach-Object {
         $xml = [xml]$_.ToXml()
         $values = @{}

@@ -11,7 +11,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.security import require_platform_owner
+from app.core.security import get_current_user, require_roles
 from app.database.session import get_db
 from app.integrations.gmail_oauth import (
     authorization_url,
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 @router.get("/status")
 def gmail_status(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_platform_owner),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, object]:
     accounts = (
         db.query(GmailAccountRecord)
@@ -63,7 +63,7 @@ def gmail_status(
 @router.post("/oauth/start")
 def start_gmail_oauth(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_platform_owner),
+    current_user: User = Depends(require_roles("platform_owner", "admin", "analyst")),
 ) -> dict[str, str]:
     state, state_hash = create_oauth_state()
     try:
@@ -111,8 +111,8 @@ def gmail_oauth_callback(
     if expiry <= now:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="OAuth state expired; start again from ERI.")
     owner = db.query(User).filter(User.id == state_row.owner_user_id, User.is_active.is_(True)).first()
-    if not owner or owner.role != "platform_owner" or owner.organisation_id != state_row.organisation_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The platform owner account is no longer active.")
+    if not owner or owner.role not in ("platform_owner", "admin", "analyst") or owner.organisation_id != state_row.organisation_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The mailbox owner account is no longer active.")
 
     consumed = (
         db.query(GmailOAuthStateRecord)
@@ -148,14 +148,15 @@ def gmail_oauth_callback(
         )
     )
     db.commit()
-    target = f"{settings.frontend_base_url.rstrip('/')}/platform-owner?gmail=connected"
+    route_target = "/platform-owner" if owner.role == "platform_owner" else "/integrations"
+    target = f"{settings.frontend_base_url.rstrip('/')}{route_target}?gmail=connected"
     return RedirectResponse(url=target, status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.post("/poll")
 def poll_gmail_now(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_platform_owner),
+    current_user: User = Depends(require_roles("platform_owner", "admin", "analyst")),
 ) -> dict[str, object]:
     accounts = (
         db.query(GmailAccountRecord)
@@ -180,7 +181,7 @@ def poll_gmail_now(
 def disconnect_gmail(
     account_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_platform_owner),
+    current_user: User = Depends(require_roles("platform_owner", "admin", "analyst")),
 ) -> dict[str, str]:
     account = (
         db.query(GmailAccountRecord)
