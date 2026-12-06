@@ -16,11 +16,12 @@ ERI is a local-first cybersecurity triage and investigation project. Four specia
 
 Finding labels distinguish live ingestion, manual submissions, recorded scenarios, and simulated data. A successful application start does not imply a source is connected or collecting.
 
-## Requirements
+## Requirements & Stack Versions
 
-- Windows 10/11 (the local collector includes Windows-specific telemetry); Python 3.11+; Node.js 18+ and npm.
-- PowerShell for the Windows collector.
-- Optional: Google OAuth client for Gmail; SMTP provider for email verification; administrator/Sysmon configuration for additional Windows event coverage.
+- **OS & Runtime:** Windows 10/11 (PowerShell for Windows collectors), Python 3.11+ (tested on Python 3.14), Node.js 18+ and npm.
+- **Backend ([backend/requirements.txt](backend/requirements.txt)):** FastAPI `0.165.0`, Uvicorn `0.55.0`, SQLAlchemy `2.1.9`, Pydantic `2.14.4`, `httpx` `0.29.0`, `cryptography` `51.0.1`, `pytest` `9.2.0`.
+- **Frontend ([frontend/package.json](frontend/package.json)):** React `18.3.1`, TypeScript `5.6.3`, Vite `5.4.11`, `@tanstack/react-query` `^5.60.0`, `@xyflow/react` `^12.3.5`, `recharts` `^2.13.3`, Tailwind CSS `^3.4.15`.
+- **Optional external integrations:** Google Cloud OAuth client for Gmail; SMTP provider for email verification; Administrator/Sysmon configuration for elevated Windows Security/Sysmon event channels.
 
 ## First-time setup (PowerShell)
 
@@ -40,7 +41,7 @@ Edit `.env` before starting. Set:
 - `PLATFORM_OWNER_EMAIL` and `PLATFORM_OWNER_PASSWORD` (at least 12 characters) to bootstrap the platform-owner account.
 - `SECRET_KEY` to a unique random secret. For example:
   `python -c "import secrets; print(secrets.token_urlsafe(48))"`
-- `ERI_LOCAL_DATA_ORGANISATION_ID` only after that organization exists. For a single-workspace demonstration, set it to `ORG-PLATFORM`; otherwise use the organization ID created through the approval workflow.
+- `ERI_LOCAL_DATA_ORGANISATION_ID`: Optional. When omitted and `PLATFORM_OWNER_EMAIL` is set, background local collectors automatically scope host/folder/network telemetry to the owner's isolated `ORG-PLATFORM` workspace. Set this explicitly to assign local collector telemetry to a specific approved organization ID.
 - Leave `ERI_SEED_DEMO_DATA=false` for an empty, live-first workspace. Use `true` only when you intentionally want the recorded demo dataset.
 
 Do not commit `.env`, OAuth credentials, mailbox passwords, or collector tokens.
@@ -73,9 +74,9 @@ With `AUTO_COLLECTOR_ENABLED=true`, the backend runs configured collection cycle
 | --- | --- | --- |
 | Folder watcher | New/changed files and `.eml` files in `MONITORED_FOLDER_PATH` and the backend collector inbox; optionally Downloads when explicitly enabled | Configured paths only; no full-disk scan |
 | IMAP poller | Unseen messages using read-only fetch | Requires `IMAP_USER` / `IMAP_PASSWORD`; it does not move or quarantine mail in the provider |
-| Gmail OAuth | Read-only Gmail messages after explicit OAuth consent | Requires Google OAuth configuration and token-encryption key |
-| Host network snapshot | Local interfaces, active TCP connection metadata, and available DNS cache | Not PCAP, router-wide, or other-device monitoring |
-| Windows event collector | Selected Security/Sysmon records when available, plus removable-drive presence | Windows only; Security/Sysmon visibility depends on policy and permissions |
+| Gmail OAuth | Read-only Gmail messages after explicit OAuth consent (`gmail.readonly`), isolated per user and organization | Requires `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GMAIL_TOKEN_ENCRYPTION_KEY` |
+| Host network snapshot | Local interfaces, default gateway, active `ESTABLISHED` TCP and UDP socket metadata, process-to-socket PID mapping, and Windows DNS cache | `local_host_telemetry` scope only; not PCAP, router-wide, or other-device hotspot monitoring |
+| Windows event collector | `Application`, `System`, `Windows Defender`, `Security`, and `Sysmon` event records (as permissions allow), plus USB `DriveType=2` presence | Windows only; `Security` and `Sysmon` visibility depends on Administrator privileges and Sysmon installation |
 | Standalone endpoint collector | Authenticated host heartbeat, selected Windows events, and TCP metadata | Must be separately configured and run; use HTTPS off localhost |
 
 New `.eml` files can trigger Email → File (attachments) → bounded Network/Log follow-up tasks. Email/file domains remain indicators, not proof of a connection; follow-ups analyze actual related telemetry and report missing data when no flow/DNS or endpoint record is available. Other sources run only the applicable analyzers and Coordinator workflows. Check source health in the UI; a missing organization mapping, credentials, permissions, or source can prevent collection.
@@ -88,7 +89,7 @@ Create a Google OAuth client with the callback URL in `GMAIL_OAUTH_REDIRECT_URI`
 backend\.venv\Scripts\python.exe -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-Connect Gmail from the platform-owner console and grant the requested read-only scope. Polling is bounded by `GMAIL_MAX_MESSAGES_PER_POLL` and starts from the Gmail history cursor; ERI does not import the mailbox's entire past or modify messages.
+Connect Gmail from **Integrations** (`/integrations`, for organisation `admin`/`analyst` users) or the **Owner Console** (`/platform-owner`, for `platform_owner`) and grant the requested `gmail.readonly` scope. Each connected mailbox is strictly isolated to its owner user and organisation. Polling is bounded by `GMAIL_MAX_MESSAGES_PER_POLL`, updates `gmail_oauth_poller` health in `/api/sources/health`, and starts from the Gmail history cursor; ERI does not import the mailbox's entire past or modify messages.
 
 ### Optional endpoint collector
 

@@ -22,10 +22,10 @@ Edit the root `.env`:
 1. Set `PLATFORM_OWNER_EMAIL` and `PLATFORM_OWNER_PASSWORD` (minimum 12 characters).
 2. Set `SECRET_KEY` to a generated, private value. Keep `.env` out of Git.
 3. Keep `ERI_SEED_DEMO_DATA=false` for an empty live workspace.
-4. Set `ERI_LOCAL_DATA_ORGANISATION_ID` only after the target organization exists. A single-workspace demonstration can use the bootstrapped owner workspace ID `ORG-PLATFORM`; a normal organization must be created/approved first.
+4. `ERI_LOCAL_DATA_ORGANISATION_ID` is optional: when left blank and `PLATFORM_OWNER_EMAIL` is set, background local collectors automatically scope to `ORG-PLATFORM`. Set it explicitly to assign local telemetry to another approved organization.
 5. To poll folders, set `MONITORED_FOLDER_PATH` and keep `AUTO_COLLECTOR_ENABLED=true`. Downloads watching is opt-in (`WATCH_DOWNLOADS_FOLDER=true`).
 
-Optional sources have separate setup requirements: IMAP credentials, Google OAuth client plus token-encryption key, SMTP, Windows/Sysmon permissions, or a separately installed endpoint collector. Leave unconfigured sources disabled/unconnected and report that honestly.
+Optional sources have separate setup requirements: IMAP credentials, Google OAuth client plus token-encryption key (connectable from `/integrations` or `/platform-owner`), SMTP, Windows/Sysmon permissions, or a separately installed endpoint collector. Leave unconfigured sources disabled/unconnected and report that honestly.
 
 ## 3. Start backend and frontend
 
