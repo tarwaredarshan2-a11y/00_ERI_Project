@@ -16,6 +16,7 @@ from app.models.db_models import (
     AuditEventRecord,
     EvidenceRecord,
     InvestigationRecord,
+    NetworkSessionRecord,
     SecurityEventRecord,
 )
 from app.schemas.soc import AgentMessage, AgentTask, AgentTaskProposal, InvestigationStatus, SecurityEvent
@@ -220,11 +221,15 @@ class InvestigationStateManager:
         task_id: str,
         depth: int,
         allowed_indicator_types: list[str] | None = None,
+        parent_task_id: str | None = None,
     ) -> AgentContext:
         inv = self.get_investigation(investigation_id)
         ev_rows = (
             self.db.query(EvidenceRecord)
-            .filter(EvidenceRecord.investigation_id == investigation_id)
+            .filter(
+                EvidenceRecord.investigation_id == investigation_id,
+                EvidenceRecord.organisation_id == organisation_id,
+            )
             .all()
         )
         shared_findings = [
@@ -239,6 +244,7 @@ class InvestigationStateManager:
             }
             for e in ev_rows
         ]
+        input_evidence_ids = [e.evidence_id for e in ev_rows if e.evidence_id]
         all_indicators = json.loads(inv.indicators_json or "[]") if inv else []
         if allowed_indicator_types:
             allowed_set = set(allowed_indicator_types)
@@ -248,12 +254,60 @@ class InvestigationStateManager:
         else:
             shared_indicators = all_indicators
         missing = json.loads(inv.missing_telemetry_json or "[]") if inv else []
+
+        net_rows = (
+            self.db.query(NetworkSessionRecord)
+            .filter(NetworkSessionRecord.organisation_id == organisation_id)
+            .order_by(NetworkSessionRecord.observed_at.desc())
+            .limit(50)
+            .all()
+        )
+        org_network_sessions = [
+            {
+                "session_id": s.session_id,
+                "device": s.hostname,
+                "src_ip": s.src_ip,
+                "dst_ip": s.dst_ip,
+                "dst_port": s.dst_port,
+                "protocol": s.protocol,
+                "domain": s.domain,
+                "process": s.process_name,
+            }
+            for s in net_rows
+        ]
+
+        log_rows = (
+            self.db.query(EvidenceRecord)
+            .filter(
+                EvidenceRecord.organisation_id == organisation_id,
+                EvidenceRecord.agent_name == "log_analysis",
+            )
+            .order_by(EvidenceRecord.observed_at.desc())
+            .limit(20)
+            .all()
+        )
+        org_recent_endpoint_events = [
+            {
+                "finding_id": r.finding_id,
+                "evidence_id": r.evidence_id,
+                "severity": r.severity,
+                "summary": r.summary,
+                "entities": json.loads(r.entities_json or "{}"),
+                "observed_at": r.observed_at.isoformat() if r.observed_at else "",
+            }
+            for r in log_rows
+        ]
+
         return AgentContext(
             investigation_id=investigation_id,
             organisation_id=organisation_id,
             task_id=task_id,
             depth=depth,
+            parent_task_id=parent_task_id,
+            input_evidence_ids=input_evidence_ids,
             shared_findings=shared_findings,
             shared_indicators=shared_indicators,
             missing_telemetry=missing,
+            org_network_sessions=org_network_sessions,
+            org_recent_endpoint_events=org_recent_endpoint_events,
         )

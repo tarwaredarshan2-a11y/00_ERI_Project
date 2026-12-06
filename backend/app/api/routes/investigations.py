@@ -385,6 +385,74 @@ def list_investigations(
     ]
 
 
+@router.get("/investigations/metrics")
+def get_collaboration_metrics(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Compute real multi-agent collaboration metrics strictly from persisted organisation records."""
+    org_id = current_user.organisation_id
+    invs = db.query(InvestigationRecord).filter(InvestigationRecord.organisation_id == org_id).all()
+    tasks = db.query(AgentTaskRecord).filter(AgentTaskRecord.organisation_id == org_id).all()
+    proposals = db.query(AgentTaskProposalRecord).filter(AgentTaskProposalRecord.organisation_id == org_id).all()
+    ev_rows = db.query(EvidenceRecord).filter(EvidenceRecord.organisation_id == org_id).all()
+
+    agents_by_inv: dict[str, set[str]] = {}
+    for ev in ev_rows:
+        if ev.investigation_id:
+            agents_by_inv.setdefault(ev.investigation_id, set()).add(ev.agent_name)
+
+    single_count = two_count = three_count = four_count = 0
+    parallel_count = 0
+    for inv in invs:
+        n_agents = len(agents_by_inv.get(inv.investigation_id, set()))
+        if n_agents == 1:
+            single_count += 1
+        elif n_agents == 2:
+            two_count += 1
+        elif n_agents == 3:
+            three_count += 1
+        elif n_agents >= 4:
+            four_count += 1
+        guardrails = json.loads(inv.guardrails_json or "{}")
+        if (guardrails.get("parallel_waves") or 0) > 0:
+            parallel_count += 1
+
+    approved_props = sum(1 for p in proposals if p.validation_status == "approved")
+    dedup_props = sum(1 for p in proposals if p.validation_status == "deduplicated")
+    followup_tasks = [t for t in tasks if t.depth > 0]
+    completed_tasks = [t for t in tasks if t.status == "completed"]
+    failed_tasks = [t for t in tasks if t.status in ("failed", "timeout")]
+    completed_followup = sum(1 for t in followup_tasks if t.status == "completed")
+    failed_followup = sum(1 for t in followup_tasks if t.status in ("failed", "timeout"))
+    durations = [t.duration_ms for t in completed_tasks if t.duration_ms is not None]
+
+    total_inv = len(invs)
+    total_props = len(proposals)
+    total_followup = len(followup_tasks)
+
+    return {
+        "organisation_id": org_id,
+        "total_investigations": total_inv,
+        "single_agent_count": single_count,
+        "two_agent_count": two_count,
+        "three_agent_count": three_count,
+        "four_agent_count": four_count,
+        "parallel_investigations_count": parallel_count,
+        "total_proposals": total_props,
+        "approved_proposals": approved_props,
+        "deduplicated_proposals": dedup_props,
+        "total_tasks": len(tasks),
+        "completed_tasks": len(completed_tasks),
+        "failed_tasks": len(failed_tasks),
+        "successful_delegation_rate": round(completed_followup / total_followup, 3) if total_followup else 0.0,
+        "failed_delegation_rate": round(failed_followup / total_followup, 3) if total_followup else 0.0,
+        "duplicate_task_rate": round(dedup_props / total_props, 3) if total_props else 0.0,
+        "avg_tasks_per_investigation": round(len(tasks) / total_inv, 2) if total_inv else 0.0,
+        "avg_task_execution_ms": round(sum(durations) / len(durations), 2) if durations else 0.0,
+    }
+
+
 @router.get("/investigations/{investigation_id}")
 def get_investigation_detail(
     investigation_id: str,

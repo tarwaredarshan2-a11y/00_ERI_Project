@@ -28,6 +28,22 @@ class TaskQueue:
         _, _, task, runtime_payload = self._items.pop(0)
         return task, runtime_payload
 
+    def pop_wave(self, max_batch: int = 4) -> list[tuple[AgentTask, dict[str, Any]]]:
+        """Pop the next ready task plus any other queued tasks at the same depth for parallel execution."""
+        first = self.pop()
+        if not first:
+            return []
+        wave = [first]
+        target_depth = first[0].depth
+        remaining: list[tuple[int, int, AgentTask, dict[str, Any]]] = []
+        for item in self._items:
+            if len(wave) < max_batch and item[2].depth == target_depth:
+                wave.append((item[2], item[3]))
+            else:
+                remaining.append(item)
+        self._items = remaining
+        return wave
+
     def __len__(self) -> int:
         return len(self._items)
 

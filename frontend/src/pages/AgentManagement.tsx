@@ -21,6 +21,20 @@ interface CommLogItem {
   created_at: string;
 }
 
+interface CollaborationMetrics {
+  total_investigations: number;
+  single_agent_count: number;
+  two_agent_count: number;
+  three_agent_count: number;
+  four_agent_count: number;
+  parallel_investigations_count: number;
+  successful_delegation_rate: number;
+  failed_delegation_rate: number;
+  duplicate_task_rate: number;
+  avg_tasks_per_investigation: number;
+  avg_task_execution_ms: number;
+}
+
 interface CollectorStatusResponse {
   inbox_directory: string;
   files_waiting: number;
@@ -54,6 +68,11 @@ export const AgentManagement: React.FC = () => {
   const { data: collectorStatus } = useQuery({
     queryKey: ["collector-status"],
     queryFn: () => apiFetch<CollectorStatusResponse>("/api/agents/collectors/status"),
+  });
+
+  const { data: collabMetrics } = useQuery({
+    queryKey: ["collaboration-metrics"],
+    queryFn: () => apiFetch<CollaborationMetrics>("/api/investigations/metrics"),
   });
 
   const orchMutation = useMutation({
@@ -178,6 +197,47 @@ export const AgentManagement: React.FC = () => {
       </div>
 
       {/* Bounded Multi-Agent Orchestration & Communication Trace */}
+      {collabMetrics && (
+        <Card className="space-y-3">
+          <div>
+            <h2 className="text-[16px] font-semibold text-eri-text">
+              Persisted Multi-Agent Collaboration Metrics
+            </h2>
+            <p className="text-[12px] text-eri-secondary">
+              Measured strictly from persisted investigation, task, proposal, and evidence records.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-[12px]">
+            <div className="p-2.5 rounded bg-eri-surface border border-eri-border">
+              <div className="text-eri-muted">2-Agent Cases</div>
+              <div className="text-[18px] font-bold mt-0.5">{collabMetrics.two_agent_count}</div>
+            </div>
+            <div className="p-2.5 rounded bg-eri-surface border border-eri-border">
+              <div className="text-eri-muted">3-Agent Cases</div>
+              <div className="text-[18px] font-bold mt-0.5">{collabMetrics.three_agent_count}</div>
+            </div>
+            <div className="p-2.5 rounded bg-eri-surface border border-eri-border">
+              <div className="text-eri-muted">4-Agent Cases</div>
+              <div className="text-[18px] font-bold mt-0.5">{collabMetrics.four_agent_count}</div>
+            </div>
+            <div className="p-2.5 rounded bg-eri-surface border border-eri-border">
+              <div className="text-eri-muted">Parallel Waves</div>
+              <div className="text-[18px] font-bold mt-0.5">{collabMetrics.parallel_investigations_count}</div>
+            </div>
+            <div className="p-2.5 rounded bg-eri-surface border border-eri-border">
+              <div className="text-eri-muted">Delegation Success</div>
+              <div className="text-[18px] font-bold mt-0.5">
+                {Math.round(collabMetrics.successful_delegation_rate * 100)}%
+              </div>
+            </div>
+            <div className="p-2.5 rounded bg-eri-surface border border-eri-border">
+              <div className="text-eri-muted">Avg Task Time</div>
+              <div className="text-[18px] font-bold mt-0.5">{collabMetrics.avg_task_execution_ms} ms</div>
+            </div>
+          </div>
+        </Card>
+      )}
+
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

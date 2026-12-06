@@ -28,9 +28,13 @@ class AgentContext:
     organisation_id: str
     task_id: str
     depth: int = 0
+    parent_task_id: str | None = None
+    input_evidence_ids: list[str] = field(default_factory=list)
     shared_findings: list[dict[str, Any]] = field(default_factory=list)
     shared_indicators: list[dict[str, Any]] = field(default_factory=list)
     missing_telemetry: list[str] = field(default_factory=list)
+    org_network_sessions: list[dict[str, Any]] = field(default_factory=list)
+    org_recent_endpoint_events: list[dict[str, Any]] = field(default_factory=list)
 
 
 class AgentExecutionResult(BaseModel):
@@ -38,6 +42,7 @@ class AgentExecutionResult(BaseModel):
     proposals: list[AgentTaskProposal] = Field(default_factory=list)
     extracted_indicators: list[SecurityIndicator] = Field(default_factory=list)
     missing_telemetry: list[str] = Field(default_factory=list)
+    verification_outcome: str | None = None
     details: dict[str, Any] = Field(default_factory=dict)
 
 

@@ -78,7 +78,6 @@ class EmailSpecialistAgent(BaseAgent):
         proposals: list[AgentTaskProposal] = []
         indicators: list[SecurityIndicator] = []
         missing: list[str] = []
-        missing: list[str] = []
 
         details = res.get("email_details", {})
         recipient = details.get("recipient") or payload.get("recipient") or ""
@@ -104,6 +103,9 @@ class EmailSpecialistAgent(BaseAgent):
                         "filename": att["filename"],
                         "content": att["content"],
                         "recipient": recipient,
+                        "device": payload.get("device") or "",
+                        "endpoint_events": payload.get("endpoint_events"),
+                        "verify_endpoint": payload.get("verify_endpoint", False),
                         "source_id": f"SRC-EMAIL-ATT-{context.investigation_id}",
                     },
                 )
@@ -118,6 +120,10 @@ class EmailSpecialistAgent(BaseAgent):
             dom = m.group(1).lower()
             indicators.append(SecurityIndicator(indicator_type="domain", value=dom, source_agent="email_security"))
             if finding.severity in HIGH_RISK_SEVERITIES or res.get("attachment_payloads"):
+                matching_net_events = [
+                    ev for ev in (payload.get("network_events") or [])
+                    if str(ev.get("domain") or "").lower() == dom
+                ]
                 proposals.append(
                     _new_proposal(
                         context.investigation_id,
@@ -129,12 +135,38 @@ class EmailSpecialistAgent(BaseAgent):
                         "high" if finding.severity in ("high", "critical") else "medium",
                         context.depth + 1,
                         {
-                            "events": [],
+                            "events": matching_net_events,
                             "domain": dom,
+                            "device": payload.get("device") or "",
+                            "endpoint_events": payload.get("endpoint_events"),
+                            "verify_endpoint": payload.get("verify_endpoint", False),
                             "source_id": f"SRC-EMAIL-NET-{context.investigation_id}",
                         },
                     )
                 )
+
+        # Propose Log Agent verification when endpoint events or org endpoint telemetry exist
+        endpoint_events = payload.get("endpoint_events")
+        target_host_or_user = payload.get("device") or recipient
+        if (endpoint_events or (finding.severity in ("high", "critical") and target_host_or_user and (context.org_recent_endpoint_events or payload.get("verify_endpoint")))):
+            proposals.append(
+                _new_proposal(
+                    context.investigation_id,
+                    "email_security",
+                    "log_analysis",
+                    "device" if payload.get("device") else "user",
+                    str(target_host_or_user or "endpoint"),
+                    f"Verify endpoint/auth log activity related to suspicious email {finding.finding_id}.",
+                    "high" if finding.severity in ("high", "critical") else "medium",
+                    context.depth + 1,
+                    {
+                        "events": endpoint_events or [],
+                        "user": recipient,
+                        "device": payload.get("device") or "",
+                        "source_id": f"SRC-EMAIL-LOG-{context.investigation_id}",
+                    },
+                )
+            )
 
         if not details.get("reported_auth_results"):
             missing.append("Email Authentication-Results header absent")
@@ -209,23 +241,34 @@ class FileSpecialistAgent(BaseAgent):
                         )
                     )
 
-        # If high/critical file and host endpoint events were supplied in shared context or payload, propose log check
-        if finding.severity in ("high", "critical") and (payload.get("endpoint_events") or payload.get("recipient") or payload.get("device")):
+        # If suspicious file and host endpoint events or org endpoint telemetry exist, propose log check
+        if finding.severity in HIGH_RISK_SEVERITIES and (
+            payload.get("endpoint_events")
+            or (
+                finding.severity in ("high", "critical")
+                and (payload.get("recipient") or payload.get("device"))
+                and (context.org_recent_endpoint_events or payload.get("verify_endpoint"))
+            )
+        ):
             target_val = payload.get("device") or payload.get("recipient") or details.get("sha256", filename)
-            if payload.get("endpoint_events"):
-                proposals.append(
-                    _new_proposal(
-                        context.investigation_id,
-                        "file_security",
-                        "log_analysis",
-                        "device",
-                        str(target_val),
-                        f"Corroborate whether malicious file '{filename}' executed on endpoint '{target_val}'.",
-                        "high",
-                        context.depth + 1,
-                        {"events": payload["endpoint_events"], "source_id": f"SRC-FILE-LOG-{context.investigation_id}"},
-                    )
+            proposals.append(
+                _new_proposal(
+                    context.investigation_id,
+                    "file_security",
+                    "log_analysis",
+                    "device" if payload.get("device") else "user",
+                    str(target_val),
+                    f"Corroborate whether malicious file '{filename}' executed on endpoint '{target_val}'.",
+                    "high",
+                    context.depth + 1,
+                    {
+                        "events": payload.get("endpoint_events") or [],
+                        "device": payload.get("device") or "",
+                        "user": payload.get("recipient") or "",
+                        "source_id": f"SRC-FILE-LOG-{context.investigation_id}",
+                    },
                 )
+            )
 
         return AgentExecutionResult(
             finding=finding,
@@ -258,7 +301,26 @@ class NetworkSpecialistAgent(BaseAgent):
 
     def execute(self, payload: dict[str, Any], context: AgentContext) -> AgentExecutionResult:
         events = payload.get("events") or []
+        verification_outcome: str | None = None
+        target_domain = str(payload.get("domain") or "").strip().lower()
+        target_ip = str(payload.get("ip") or "").strip()
+
+        if not events and (target_domain or target_ip):
+            matched_sessions = [
+                s for s in context.org_network_sessions
+                if (target_domain and str(s.get("domain") or "").lower() == target_domain)
+                or (target_ip and str(s.get("dst_ip") or "") == target_ip)
+            ]
+            if matched_sessions:
+                events = matched_sessions
+                verification_outcome = "Confirmed by available evidence"
+
         if not events:
+            verification_outcome = (
+                "Not observed in collected telemetry"
+                if context.org_network_sessions
+                else "Insufficient telemetry"
+            )
             now_finding = FindingSchema(
                 finding_id=f"N-{uuid.uuid4().hex[:6].upper()}",
                 evidence_id=f"EVID-{uuid.uuid4().hex[:6].upper()}",
@@ -274,11 +336,11 @@ class NetworkSpecialistAgent(BaseAgent):
                 title="Network investigation: no flow events supplied",
                 summary=(
                     "Related telemetry not observed or not available. "
-                    "An indicator was extracted from upstream evidence, but no network flow or DNS event was supplied."
-                    if payload.get("domain")
+                    "An indicator was extracted from upstream evidence, but no matching network flow or DNS event was found."
+                    if (target_domain or target_ip)
                     else "Related telemetry not observed or not available. No network flow or DNS event was supplied."
                 ),
-                entities={"domain": payload["domain"]} if payload.get("domain") else {},
+                entities={"domain": target_domain} if target_domain else ({"ip": target_ip} if target_ip else {}),
                 limitations=["Related telemetry not observed or not available."],
                 method="telemetry_validation",
                 investigation_id=context.investigation_id,
@@ -288,6 +350,7 @@ class NetworkSpecialistAgent(BaseAgent):
             return AgentExecutionResult(
                 finding=now_finding,
                 missing_telemetry=["Related telemetry not observed or not available."],
+                verification_outcome=verification_outcome,
             )
 
         res = analyze_network_events(
@@ -298,6 +361,10 @@ class NetworkSpecialistAgent(BaseAgent):
         finding: FindingSchema = res["finding"]
         finding.investigation_id = context.investigation_id
         finding.task_id = context.task_id
+        if verification_outcome is None:
+            verification_outcome = (
+                "Confirmed by available evidence" if res.get("anomalies") else "Partially supported"
+            )
 
         proposals: list[AgentTaskProposal] = []
         indicators: list[SecurityIndicator] = []
@@ -312,23 +379,23 @@ class NetworkSpecialistAgent(BaseAgent):
 
         # Dynamic delegation: if network anomalies detected, propose Endpoint Log corroboration
         if res.get("anomalies") or finding.severity in HIGH_RISK_SEVERITIES:
-            src_host = events[0].get("device") or events[0].get("src_ip") or "unknown-host"
+            src_host = events[0].get("device") or events[0].get("src_ip") or payload.get("device") or "unknown-host"
             user_val = events[0].get("user") or ""
             endpoint_events = payload.get("endpoint_events")
             if not endpoint_events and (events[0].get("process") or events[0].get("command_line")):
                 endpoint_events = events
-            if endpoint_events:
+            if endpoint_events or ((events[0].get("device") or payload.get("device")) and (context.org_recent_endpoint_events or payload.get("verify_endpoint"))):
                 proposals.append(
                     _new_proposal(
                         context.investigation_id,
                         "network_security",
                         "log_analysis",
-                        "device" if events[0].get("device") else "ip",
+                        "device" if (events[0].get("device") or payload.get("device")) else "ip",
                         str(src_host),
                         f"Network anomalies ({len(res.get('anomalies', []))}) observed; corroborate host process/auth logs for {src_host}.",
                         "high" if finding.severity in ("high", "critical") else "medium",
                         context.depth + 1,
-                        {"events": endpoint_events, "user": user_val, "source_id": f"SRC-NET-LOG-{context.investigation_id}"},
+                        {"events": endpoint_events or [], "device": str(src_host), "user": user_val, "source_id": f"SRC-NET-LOG-{context.investigation_id}"},
                     )
                 )
 
@@ -336,6 +403,7 @@ class NetworkSpecialistAgent(BaseAgent):
             finding=finding,
             proposals=proposals,
             extracted_indicators=indicators,
+            verification_outcome=verification_outcome,
             details={
                 "anomalies": res.get("anomalies", []),
                 "investigation_trace": res.get("investigation_trace", []),
@@ -357,7 +425,19 @@ class EndpointLogSpecialistAgent(BaseAgent):
 
     def execute(self, payload: dict[str, Any], context: AgentContext) -> AgentExecutionResult:
         events = payload.get("events") or []
+        target_user = str(payload.get("user") or "").strip().lower()
+        target_device = str(payload.get("device") or "").strip().lower()
         if not events:
+            matched_logs = [
+                ev for ev in context.org_recent_endpoint_events
+                if (target_user and str(ev.get("entities", {}).get("user") or "").lower() == target_user)
+                or (target_device and str(ev.get("entities", {}).get("device") or "").lower() == target_device)
+            ]
+            verification_outcome = (
+                "Confirmed by available evidence"
+                if any(m.get("severity") in ("medium", "high", "critical") for m in matched_logs)
+                else ("Not observed in collected telemetry" if context.org_recent_endpoint_events else "Insufficient telemetry")
+            )
             now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
             finding = FindingSchema(
                 finding_id=f"L-{uuid.uuid4().hex[:6].upper()}",
@@ -365,23 +445,35 @@ class EndpointLogSpecialistAgent(BaseAgent):
                 agent_name="log_analysis",
                 organisation_id=context.organisation_id,
                 source_id=payload.get("source_id", f"SRC-LOG-{context.investigation_id}"),
-                finding_type="insufficient_endpoint_telemetry",
-                severity="informational",
-                confidence="low",
+                finding_type="endpoint_corroboration" if matched_logs else "insufficient_endpoint_telemetry",
+                severity="medium" if any(m.get("severity") in ("high", "critical") for m in matched_logs) else "informational",
+                confidence="medium" if matched_logs else "low",
                 confidence_method="telemetry_completeness_check",
                 event_time=now,
                 observed_at=now,
-                title="Endpoint log investigation: no endpoint events supplied",
-                summary="Insufficient endpoint telemetry supplied; cannot confirm or rule out host execution.",
-                limitations=["No real endpoint process or authentication logs available"],
-                method="telemetry_validation",
+                title=(
+                    f"Endpoint log verification: {len(matched_logs)} matching record(s)"
+                    if matched_logs
+                    else "Endpoint log investigation: no endpoint events supplied"
+                ),
+                summary=(
+                    f"Verified against {len(matched_logs)} recent org endpoint log finding(s): {matched_logs[0].get('summary', '')}"
+                    if matched_logs
+                    else "Insufficient endpoint telemetry supplied; cannot confirm or rule out host execution."
+                ),
+                entities={
+                    k: v for k, v in (("user", payload.get("user")), ("device", payload.get("device"))) if v
+                },
+                limitations=[] if matched_logs else ["No real endpoint process or authentication logs available"],
+                method="shared_endpoint_telemetry_verification" if matched_logs else "telemetry_validation",
                 investigation_id=context.investigation_id,
                 task_id=context.task_id,
-                analysis_status=AnalysisStatus.INSUFFICIENT_DATA.value,
+                analysis_status=AnalysisStatus.COMPLETED.value if matched_logs else AnalysisStatus.INSUFFICIENT_DATA.value,
             )
             return AgentExecutionResult(
                 finding=finding,
-                missing_telemetry=["Endpoint process/authentication telemetry missing"],
+                missing_telemetry=[] if matched_logs else ["Endpoint process/authentication telemetry missing"],
+                verification_outcome=verification_outcome,
             )
 
         res = analyze_log_events(
