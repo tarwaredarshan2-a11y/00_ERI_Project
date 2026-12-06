@@ -326,8 +326,8 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/agents/orchestrat
 
 | Check / Module | Scope | Result | Notes |
 | --- | --- | --- | --- |
-| `pytest tests/test_core_logic.py tests/test_evaluation_metrics.py tests/test_soc_orchestration.py tests/test_coordinated_intelligence.py -v` | Core engines, OTP/Invites, Collectors, Dynamic Orchestration, USB-to-File, Late-Event Reassessment, Approval/Verification, 13-Section Reports + 18-case labeled benchmark | **23/23 Passed (`7.01s`)** | Synthetic labeled suite: Precision `1.0`, Recall `1.0`, F1 `1.0` across all 4 agents |
-| `npm run build` (`tsc -b && vite build`) | All 16 React/TypeScript pages & API types | **Passed (0 errors)** | Production bundle built in `frontend/dist/` |
+| `pytest tests/test_core_logic.py tests/test_evaluation_metrics.py tests/test_soc_orchestration.py tests/test_coordinated_intelligence.py tests/test_live_collectors.py tests/test_real_world_situations.py -v` | Core engines, OTP/Invites, Live Collectors, Dynamic Orchestration, USB/Auth/Normal Situations, Offline Buffering, Cancellation, Restart Persistence + 18-case labeled benchmark | **31/31 Passed** | Synthetic labeled suite: Precision `1.0`, Recall `1.0`, F1 `1.0` across all 4 agents |
+| `npm run build` (`tsc -b && vite build`) | All 17 React/TypeScript pages (incl. `/investigations` & `/agent-network`) | **Passed (0 errors)** | Production bundle built in `frontend/dist/` |
 | Standalone Endpoint Collector (`backend/collector/eri_collector.py`) | HTTP/HTTPS heartbeat + buffered host telemetry (`--once`) | **Implemented & Tested** | Never touches SQLite directly; buffers offline in `collector_buffer.json` |
 | External Dataset Benchmarks | Large public corpora (SpamAssassin, CIC-IDS2018, Atomic Red Team) | **Planned / TBD** | Next phase after synthetic suite |
 

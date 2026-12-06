@@ -552,7 +552,22 @@ def collect_host_network_snapshot(db: Session, organisation_id: str) -> dict[str
             source_id="SRC-HOST-NETSTAT-DNS",
         )
         res["finding"].hash_ref = snap_hash
-        ev = persist_finding_and_correlate(db, res["finding"])
+        if res["finding"].severity in ("medium", "high", "critical"):
+            orch = orchestrate_event_investigation(
+                db=db,
+                organisation_id=organisation_id,
+                event_type="network",
+                payload={"events": events[:20], "source_id": "SRC-HOST-NETSTAT-DNS"},
+                source_id="SRC-HOST-NETSTAT-DNS",
+                source_type="live_host_network",
+                title=f"Live host network anomaly ({hostname})",
+            )
+            finding_id = orch["primary_finding"].get("finding_id")
+            sev = orch["primary_finding"].get("severity")
+        else:
+            ev = persist_finding_and_correlate(db, res["finding"])
+            finding_id = ev.finding_id
+            sev = ev.severity
         _upsert_collector_health(
             db,
             "host_network_snapshot",
@@ -568,8 +583,8 @@ def collect_host_network_snapshot(db: Session, organisation_id: str) -> dict[str
             "status": "ok",
             "interfaces": len(interfaces),
             "events_observed": len(events[:20]),
-            "finding_id": ev.finding_id,
-            "severity": ev.severity,
+            "finding_id": finding_id,
+            "severity": sev,
         }
     except Exception as exc:
         _upsert_collector_health(
@@ -701,7 +716,22 @@ def collect_windows_security_logs(db: Session, organisation_id: str) -> dict[str
             source_id="SRC-WIN-LIVE-COLLECTOR",
         )
         res["finding"].hash_ref = batch_hash
-        ev = persist_finding_and_correlate(db, res["finding"])
+        if res["finding"].severity in ("medium", "high", "critical"):
+            orch = orchestrate_event_investigation(
+                db=db,
+                organisation_id=organisation_id,
+                event_type="endpoint_log",
+                payload={"events": events, "source_id": "SRC-WIN-LIVE-COLLECTOR"},
+                source_id="SRC-WIN-LIVE-COLLECTOR",
+                source_type="live_windows_event",
+                title=f"Live endpoint log alert ({hostname})",
+            )
+            finding_id = orch["primary_finding"].get("finding_id")
+            sev = orch["primary_finding"].get("severity")
+        else:
+            ev = persist_finding_and_correlate(db, res["finding"])
+            finding_id = ev.finding_id
+            sev = ev.severity
         _upsert_collector_health(
             db,
             "windows_event_collector",
@@ -719,8 +749,8 @@ def collect_windows_security_logs(db: Session, organisation_id: str) -> dict[str
             "events_observed": len(events),
             "usb_drives": usb_drives,
             "permission_status": perm_status,
-            "finding_id": ev.finding_id,
-            "severity": ev.severity,
+            "finding_id": finding_id,
+            "severity": sev,
         }
     except Exception as exc:
         _upsert_collector_health(

@@ -264,6 +264,49 @@ def append_investigation_event(
     return supervisor.run_investigation(event=event, title=inv.title)
 
 
+@router.post("/investigations/{investigation_id}/cancel")
+def cancel_investigation(
+    investigation_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    inv = (
+        db.query(InvestigationRecord)
+        .filter(
+            InvestigationRecord.investigation_id == investigation_id,
+            InvestigationRecord.organisation_id == current_user.organisation_id,
+        )
+        .first()
+    )
+    if not inv:
+        raise HTTPException(status_code=404, detail="Investigation not found")
+    pending = (
+        db.query(AgentTaskRecord)
+        .filter(
+            AgentTaskRecord.investigation_id == investigation_id,
+            AgentTaskRecord.status.in_(["pending", "running"]),
+        )
+        .all()
+    )
+    for t in pending:
+        t.status = "cancelled"
+        t.error_message = f"Cancelled by {current_user.email}"
+    inv.status = "CLOSED"
+    db.add(
+        AuditEventRecord(
+            audit_id=f"AUD-{__import__('uuid').uuid4().hex[:8].upper()}",
+            organisation_id=current_user.organisation_id,
+            investigation_id=investigation_id,
+            incident_id=inv.incident_id,
+            actor=current_user.email,
+            event_type="investigation_cancelled",
+            details=f"Cancelled {len(pending)} pending task(s) and closed investigation.",
+        )
+    )
+    db.commit()
+    return {"investigation_id": investigation_id, "status": inv.status, "cancelled_tasks": len(pending)}
+
+
 @router.get("/investigations")
 def list_investigations(
     db: Session = Depends(get_db),

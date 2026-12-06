@@ -16,15 +16,19 @@ from app.database.seed import seed_database
 from app.database.session import SessionLocal, engine
 
 
+def _run_collectors_once() -> None:
+    db = SessionLocal()
+    try:
+        run_all_collectors(db, "ORG-001")
+    finally:
+        db.close()
+
+
 async def _background_collector_loop() -> None:
-    """Periodically run Level 2 autonomous collectors without manual uploads."""
+    """Periodically run live autonomous collectors in a worker thread without blocking asyncio."""
     while True:
         try:
-            db = SessionLocal()
-            try:
-                run_all_collectors(db, "ORG-001")
-            finally:
-                db.close()
+            await asyncio.to_thread(_run_collectors_once)
         except Exception:
             pass
         await asyncio.sleep(max(10, settings.auto_collector_interval_seconds))
