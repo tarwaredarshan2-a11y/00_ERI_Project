@@ -24,7 +24,7 @@ const SAMPLE_FLOW = JSON.stringify(
 
 export const NetworkSecurity: React.FC = () => {
   const qc = useQueryClient();
-  const [jsonInput, setJsonInput] = useState(SAMPLE_FLOW);
+  const [jsonInput, setJsonInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<Record<string, unknown> | null>(null);
 
@@ -131,6 +131,7 @@ export const NetworkSecurity: React.FC = () => {
             <thead>
               <tr className="bg-eri-surface border-b border-eri-border text-[12px] text-eri-secondary">
                 <th className="py-2.5 px-3">Finding ID</th>
+                <th className="py-2.5 px-3">Origin</th>
                 <th className="py-2.5 px-3">Summary</th>
                 <th className="py-2.5 px-3">Entities</th>
                 <th className="py-2.5 px-3">Severity</th>
@@ -141,6 +142,11 @@ export const NetworkSecurity: React.FC = () => {
               {findings.map((f) => (
                 <tr key={f.finding_id} className="h-[48px] border-b border-eri-border text-[13px]">
                   <td className="px-3 font-mono text-[12px] text-[#FBBF24]">{f.finding_id}</td>
+                  <td className="px-3">
+                    <span className={`font-mono text-[11px] px-2 py-0.5 rounded border ${f.data_origin === "LIVE" ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300" : "bg-eri-surface border-eri-border text-eri-secondary"}`}>
+                      {f.data_origin || "LIVE"}
+                    </span>
+                  </td>
                   <td className="px-3 text-eri-text">{f.summary}</td>
                   <td className="px-3 font-mono text-[12px] text-eri-secondary">
                     {String(f.entities.domain || f.entities.ip || "—")}
