@@ -270,8 +270,8 @@ export const EmailSecurity: React.FC = () => {
                       {f.data_origin || "LIVE"}
                     </span>
                   </td>
-                  <td className="px-3 font-medium">{f.title}</td>
-                  <td className="px-3 text-eri-secondary">{f.summary}</td>
+                  <td className="px-3 font-medium max-w-[200px]">{f.title}</td>
+                  <td className="px-3 text-eri-secondary max-w-[340px] break-words">{f.summary}</td>
                   <td className="px-3">
                     <SeverityBadge severity={f.severity} />
                   </td>
