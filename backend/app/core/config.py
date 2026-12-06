@@ -37,6 +37,8 @@ class Settings:
     auto_collector_enabled: bool = os.getenv("AUTO_COLLECTOR_ENABLED", "true").lower() == "true"
     auto_collector_interval_seconds: int = int(os.getenv("AUTO_COLLECTOR_INTERVAL_SECONDS", "30"))
     monitored_folder_path: Path = Path(os.getenv("MONITORED_FOLDER_PATH", "./ERI-Monitored")).resolve()
+    operating_mode: str = os.getenv("ERI_OPERATING_MODE", "live")  # live | replay
+    seed_demo_data: bool = os.getenv("ERI_SEED_DEMO_DATA", "false").lower() == "true"
 
 
 settings = Settings()

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import {
   CartesianGrid,
@@ -21,10 +21,19 @@ import type { OverviewData } from "../types/eri";
 export const Overview: React.FC = () => {
   const [windowFilter, setWindowFilter] = useState<"24h" | "7d" | "30d">("7d");
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
     queryKey: ["overview", windowFilter],
     queryFn: () => apiFetch<OverviewData>(`/api/overview?window=${windowFilter}`),
+    refetchInterval: 15000,
+  });
+
+  const replayMutation = useMutation({
+    mutationFn: () => apiFetch("/api/replay/load", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["overview"] });
+    },
   });
 
   const kpis = data?.kpis;
@@ -32,8 +41,20 @@ export const Overview: React.FC = () => {
   return (
     <MainLayout
       title="Security Overview"
-      subtitle="Monitor security activity across your organisation."
+      subtitle="Live monitoring across your organisation (Scenario Replay available on demand)."
     >
+      <div className="flex items-center justify-between mb-4">
+        <span className="text-[11px] font-mono px-2.5 py-1 rounded bg-[#052E16] text-[#4ADE80] border border-[#166534]">
+          MODE: LIVE DATA (No Pre-Seeded Fake Incidents)
+        </span>
+        <button
+          onClick={() => replayMutation.mutate()}
+          disabled={replayMutation.isPending}
+          className="text-[12px] px-3 py-1.5 rounded bg-eri-surface border border-eri-border text-eri-secondary hover:text-white transition"
+        >
+          {replayMutation.isPending ? "Loading Replay..." : "Load Scenario Replay (Demo)"}
+        </button>
+      </div>
       {/* Row 1: 4 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         <Card className="h-[116px] flex flex-col justify-between">

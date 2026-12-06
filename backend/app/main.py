@@ -5,7 +5,7 @@ import asyncio
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import agents, auth, evidence, incidents, integrations, investigations, overview, responses
@@ -75,4 +75,24 @@ app.include_router(responses.router)
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "eri-backend"}
+    return {"status": "ok", "service": "eri-backend", "operating_mode": settings.operating_mode}
+
+
+@app.websocket("/ws/live")
+async def websocket_live_feed(websocket: WebSocket) -> None:
+    """Lightweight live status & collector summary stream for the dashboard."""
+    await websocket.accept()
+    try:
+        from app.collectors.local_collectors import LAST_RUN_SUMMARY
+
+        while True:
+            await websocket.send_json(
+                {
+                    "type": "collector_heartbeat",
+                    "operating_mode": settings.operating_mode,
+                    "last_run_at": LAST_RUN_SUMMARY.get("last_run_at"),
+                }
+            )
+            await asyncio.sleep(10)
+    except WebSocketDisconnect:
+        return

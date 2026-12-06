@@ -28,6 +28,7 @@ def run_migrations(engine: Engine) -> None:
             ("investigation_id", "VARCHAR(32)"),
             ("task_id", "VARCHAR(32)"),
             ("analysis_status", "VARCHAR(32) DEFAULT 'completed'"),
+            ("data_origin", "VARCHAR(32) DEFAULT 'LIVE_DATA'"),
         ],
     )
     _ensure_columns(

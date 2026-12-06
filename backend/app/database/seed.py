@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import json
+import os
+import platform
+import socket
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import hash_password
 from app.models.db_models import (
     AgentStatusRecord,
@@ -18,103 +22,134 @@ from app.models.db_models import (
 )
 
 
-def seed_database(db: Session) -> None:
-    """Populate initial organisation, users, agents, devices, integrations, and baseline incidents."""
-    if db.query(Organisation).first():
+def _register_real_local_host(db: Session, now: datetime) -> None:
+    hostname = socket.gethostname()
+    dev_id = f"DEV-{hostname.upper()[:16]}"
+    if db.query(EndpointDeviceRecord).filter(EndpointDeviceRecord.id == dev_id).first():
         return
-
-    now = datetime.now(timezone.utc)
-
+    try:
+        ip_addr = socket.gethostbyname(hostname)
+    except Exception:
+        ip_addr = "127.0.0.1"
     db.add(
-        Organisation(
-            id="ORG-001",
-            name="Acme SME Holdings",
-            domain="acme-sme.local",
-            settings_json=json.dumps(
-                {
-                    "retention_days": 90,
-                    "require_human_approval": True,
-                    "max_upload_size_mb": 25,
-                    "llm_enabled": False,
-                    "notify_critical_email": True,
-                }
-            ),
+        EndpointDeviceRecord(
+            id=dev_id,
+            hostname=hostname,
+            os=f"{platform.system()} {platform.release()}",
+            ip_address=ip_addr,
+            user_email=f"{os.environ.get('USERNAME', 'local')}@{hostname.lower()}",
+            status="online",
+            last_seen=now,
+            organisation_id="ORG-001",
         )
     )
 
-    db.add_all(
-        [
-            User(
-                email="admin@eri-sec.local",
-                full_name="Darshan Tarware",
-                password_hash=hash_password("ERI-Admin-2026!"),
-                role="admin",
-                organisation_id="ORG-001",
-            ),
-            User(
-                email="analyst@eri-sec.local",
-                full_name="SOC Analyst",
-                password_hash=hash_password("ERI-Analyst-2026!"),
-                role="analyst",
-                organisation_id="ORG-001",
-            ),
-        ]
-    )
 
-    db.add_all(
-        [
-            AgentStatusRecord(
-                agent_name="email_security",
-                display_name="Email Security Agent",
-                status="active",
-                last_heartbeat=now - timedelta(seconds=18),
-                tasks_completed=148,
-                failed_tasks=1,
-                avg_processing_ms=112,
-                cpu_pct=3.4,
-                mem_mb=84.2,
-                recent_errors_json="[]",
-            ),
-            AgentStatusRecord(
-                agent_name="file_security",
-                display_name="File Security Agent",
-                status="active",
-                last_heartbeat=now - timedelta(seconds=24),
-                tasks_completed=92,
-                failed_tasks=0,
-                avg_processing_ms=264,
-                cpu_pct=6.8,
-                mem_mb=142.5,
-                recent_errors_json="[]",
-            ),
-            AgentStatusRecord(
-                agent_name="network_security",
-                display_name="Network Security Agent",
-                status="active",
-                last_heartbeat=now - timedelta(seconds=12),
-                tasks_completed=415,
-                failed_tasks=2,
-                avg_processing_ms=89,
-                cpu_pct=5.1,
-                mem_mb=118.0,
-                recent_errors_json="[]",
-            ),
-            AgentStatusRecord(
-                agent_name="log_analysis",
-                display_name="Log Analysis Agent",
-                status="active",
-                last_heartbeat=now - timedelta(seconds=9),
-                tasks_completed=630,
-                failed_tasks=0,
-                avg_processing_ms=74,
-                cpu_pct=4.2,
-                mem_mb=105.6,
-                recent_errors_json="[]",
-            ),
-        ]
-    )
+def seed_database(db: Session, include_replay_data: bool | None = None) -> None:
+    """Populate minimal auth/org/agent bootstrap; only seed demo/replay records when explicitly enabled."""
+    use_replay = settings.seed_demo_data if include_replay_data is None else include_replay_data
+    now = datetime.now(timezone.utc)
 
-    # 30 Monitored Endpoints (28 online, 2 offline)
+    if not db.query(Organisation).first():
+        db.add(
+            Organisation(
+                id="ORG-001",
+                name="Acme SME Holdings",
+                domain="acme-sme.local",
+                settings_json=json.dumps(
+                    {
+                        "retention_days": 90,
+                        "require_human_approval": True,
+                        "max_upload_size_mb": 25,
+                        "llm_enabled": False,
+                        "notify_critical_email": True,
+                        "operating_mode": settings.operating_mode,
+                    }
+                ),
+            )
+        )
+        db.add_all(
+            [
+                User(
+                    email="admin@eri-sec.local",
+                    full_name="Darshan Tarware",
+                    password_hash=hash_password("ERI-Admin-2026!"),
+                    role="admin",
+                    organisation_id="ORG-001",
+                ),
+                User(
+                    email="analyst@eri-sec.local",
+                    full_name="SOC Analyst",
+                    password_hash=hash_password("ERI-Analyst-2026!"),
+                    role="analyst",
+                    organisation_id="ORG-001",
+                ),
+            ]
+        )
+        db.add_all(
+            [
+                AgentStatusRecord(
+                    agent_name="email_security",
+                    display_name="Email Security Agent",
+                    status="active",
+                    last_heartbeat=now,
+                    tasks_completed=0,
+                    failed_tasks=0,
+                    avg_processing_ms=0,
+                    cpu_pct=0.0,
+                    mem_mb=0.0,
+                    recent_errors_json="[]",
+                ),
+                AgentStatusRecord(
+                    agent_name="file_security",
+                    display_name="File Security Agent",
+                    status="active",
+                    last_heartbeat=now,
+                    tasks_completed=0,
+                    failed_tasks=0,
+                    avg_processing_ms=0,
+                    cpu_pct=0.0,
+                    mem_mb=0.0,
+                    recent_errors_json="[]",
+                ),
+                AgentStatusRecord(
+                    agent_name="network_security",
+                    display_name="Network Security Agent",
+                    status="active",
+                    last_heartbeat=now,
+                    tasks_completed=0,
+                    failed_tasks=0,
+                    avg_processing_ms=0,
+                    cpu_pct=0.0,
+                    mem_mb=0.0,
+                    recent_errors_json="[]",
+                ),
+                AgentStatusRecord(
+                    agent_name="log_analysis",
+                    display_name="Log Analysis Agent",
+                    status="active",
+                    last_heartbeat=now,
+                    tasks_completed=0,
+                    failed_tasks=0,
+                    avg_processing_ms=0,
+                    cpu_pct=0.0,
+                    mem_mb=0.0,
+                    recent_errors_json="[]",
+                ),
+            ]
+        )
+        _register_real_local_host(db, now)
+        db.commit()
+
+    if use_replay:
+        seed_replay_scenario_data(db)
+
+
+def seed_replay_scenario_data(db: Session) -> dict[str, int]:
+    """Explicitly load recorded scenario replay dataset (never loaded in default live mode)."""
+    if db.query(IncidentRecord).filter(IncidentRecord.incident_id == "INC-2026-001").first():
+        return {"incidents_added": 0, "devices_added": 0}
+    now = datetime.now(timezone.utc)
     devices = []
     for i in range(1, 31):
         devices.append(
@@ -531,3 +566,5 @@ def seed_database(db: Session) -> None:
     )
 
     db.commit()
+    return {"incidents_added": 3, "devices_added": len(devices)}
+    return {"incidents_added": 3, "devices_added": len(devices)}

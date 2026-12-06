@@ -48,7 +48,7 @@ def db():
         db_file.unlink()
     Base.metadata.create_all(bind=engine)
     session = SessionLocal()
-    seed_database(session)
+    seed_database(session, include_replay_data=True)
     yield session
     session.close()
     engine.dispose()

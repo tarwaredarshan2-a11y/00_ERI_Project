@@ -12,6 +12,7 @@ from app.agents.registry import DEFAULT_AGENT_REGISTRY
 from app.coordinator.correlation import build_correlation_graph
 from app.coordinator.supervisor import InvestigationSupervisor
 from app.core.security import get_current_user
+from app.database.seed import seed_replay_scenario_data
 from app.database.session import get_db
 from app.ingestion.adapters import get_data_source_health, normalize_ingestion_event
 from app.models.db_models import (
@@ -19,8 +20,11 @@ from app.models.db_models import (
     AgentTaskProposalRecord,
     AgentTaskRecord,
     AuditEventRecord,
+    CollectorHealthRecord,
     EvidenceRecord,
     InvestigationRecord,
+    NetworkInterfaceRecord,
+    NetworkSessionRecord,
     User,
 )
 
@@ -39,8 +43,95 @@ class IngestEventRequest(BaseModel):
 
 
 @router.get("/sources/health")
-def data_sources_health(current_user: User = Depends(get_current_user)) -> list[dict[str, Any]]:
-    return get_data_source_health()
+def data_sources_health(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    base = get_data_source_health()
+    persisted = {r.collector_id: r for r in db.query(CollectorHealthRecord).all()}
+    for item in base:
+        cid = "folder_watcher" if item["id"] == "drop_folder_watcher" else (
+            "imap_email_poller" if item["id"] == "imap_mailbox" else (
+                "host_network_snapshot" if item["id"] == "host_netstat" else (
+                    "windows_event_collector" if item["id"] == "windows_event_log" else item["id"]
+                )
+            )
+        )
+        rec = persisted.get(cid)
+        if rec:
+            item.update(
+                {
+                    "configured": rec.configured,
+                    "authenticated": rec.authenticated,
+                    "running": rec.running,
+                    "health_state": rec.health_state,
+                    "permission_status": rec.permission_status,
+                    "last_heartbeat": rec.last_heartbeat,
+                    "last_success": rec.last_success,
+                    "last_error": rec.last_error,
+                    "events_collected_total": rec.events_collected_total,
+                    "capabilities": json.loads(rec.capabilities_json or "[]"),
+                }
+            )
+    return base
+
+
+@router.get("/networks")
+def list_networks_and_sessions(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    ifaces = (
+        db.query(NetworkInterfaceRecord)
+        .filter(NetworkInterfaceRecord.organisation_id == current_user.organisation_id)
+        .all()
+    )
+    sessions = (
+        db.query(NetworkSessionRecord)
+        .filter(NetworkSessionRecord.organisation_id == current_user.organisation_id)
+        .order_by(NetworkSessionRecord.observed_at.desc())
+        .limit(50)
+        .all()
+    )
+    return {
+        "interfaces": [
+            {
+                "id": i.id,
+                "hostname": i.hostname,
+                "interface_name": i.interface_name,
+                "ip_address": i.ip_address,
+                "subnet_prefix": i.subnet_prefix,
+                "gateway": i.gateway,
+                "status": i.status,
+                "last_seen": i.last_seen,
+            }
+            for i in ifaces
+        ],
+        "sessions": [
+            {
+                "session_id": s.session_id,
+                "hostname": s.hostname,
+                "src_ip": s.src_ip,
+                "dst_ip": s.dst_ip,
+                "dst_port": s.dst_port,
+                "protocol": s.protocol,
+                "domain": s.domain,
+                "visibility_scope": s.visibility_scope,
+                "observed_at": s.observed_at,
+            }
+            for s in sessions
+        ],
+    }
+
+
+@router.post("/replay/load")
+def load_scenario_replay(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Explicitly load recorded scenario replay data for demonstration/testing (never auto-loaded in live mode)."""
+    added = seed_replay_scenario_data(db)
+    return {"mode": "RECORDED_DATA", **added}
 
 
 @router.get("/agents/capabilities")

@@ -109,6 +109,7 @@ class EvidenceRecord(Base):
     investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     task_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     analysis_status: Mapped[str] = mapped_column(String(32), default="completed")
+    data_origin: Mapped[str] = mapped_column(String(32), default="LIVE_DATA")
     schema_version: Mapped[str] = mapped_column(String(16), default="1.0")
 
 
@@ -351,3 +352,50 @@ class AuditEventRecord(Base):
     details: Mapped[str] = mapped_column(Text, default="")
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class NetworkInterfaceRecord(Base):
+    __tablename__ = "network_interfaces"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    hostname: Mapped[str] = mapped_column(String(120), nullable=False)
+    interface_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    ip_address: Mapped[str] = mapped_column(String(64), nullable=False)
+    subnet_prefix: Mapped[str] = mapped_column(String(64), default="")
+    gateway: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(24), default="up")
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class NetworkSessionRecord(Base):
+    __tablename__ = "network_sessions"
+
+    session_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    hostname: Mapped[str] = mapped_column(String(120), nullable=False)
+    src_ip: Mapped[str] = mapped_column(String(64), nullable=False)
+    dst_ip: Mapped[str] = mapped_column(String(64), nullable=False)
+    dst_port: Mapped[int] = mapped_column(Integer, default=0)
+    protocol: Mapped[str] = mapped_column(String(16), default="TCP")
+    domain: Mapped[str] = mapped_column(String(240), default="")
+    process_name: Mapped[str] = mapped_column(String(120), default="")
+    visibility_scope: Mapped[str] = mapped_column(String(48), default="local_host_telemetry")
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class CollectorHealthRecord(Base):
+    __tablename__ = "collector_health"
+
+    collector_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    configured: Mapped[bool] = mapped_column(Boolean, default=True)
+    authenticated: Mapped[bool] = mapped_column(Boolean, default=True)
+    running: Mapped[bool] = mapped_column(Boolean, default=False)
+    health_state: Mapped[str] = mapped_column(String(48), default="stopped")
+    permission_status: Mapped[str] = mapped_column(String(48), default="ok")
+    last_heartbeat: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_success: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    events_collected_total: Mapped[int] = mapped_column(Integer, default=0)
+    capabilities_json: Mapped[str] = mapped_column(Text, default="[]")
