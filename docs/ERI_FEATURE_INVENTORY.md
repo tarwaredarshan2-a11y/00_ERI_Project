@@ -1,0 +1,12 @@
+# ERI Complete Feature Inventory (Release Candidate)
+
+| Category | Feature / Module | Status | Notes |
+| --- | --- | --- | --- |
+| **Auth & Access** | Login, JWT (HS256), PBKDF2, Org Isolation, RBAC (`require_roles`), Email OTP, Admin Invites, Access Requests | `VERIFIED` | Verified in `test_core_logic.py` & live HTTP probe (`401`/`403`/`200`). |
+| **Specialist Agents** | Email Agent (4-module + `.eml` SHA-256), File Agent (quarantine, SHA-256, magic bytes, YARA regex, ZIP), Network Agent (7-step loop, 9 tools, MITRE), Log Agent (Sigma lineage, auth sequence, USB-to-File) | `VERIFIED` | `31/31` backend tests pass; IP reputation uses `SIMULATED_BAD_IPS` watchlist. |
+| **Orchestration** | `InvestigationSupervisor`, `TaskValidator` (dedup, cycle, depth, limits), `TaskDispatcher` (timeout, retry, failure/invalid-response tracking), `CompletionEngine` (`INSUFFICIENT_DATA` / `REOPENED`), Late-event reassessment, Cancellation | `VERIFIED` | Verified with 3+ collaborating agents in live background probe and tests. |
+| **Correlation & Risk** | 24h entity correlation, `EvidenceLinkRecord` (`observed` vs `inferred`), duplicate/conflict detection, duplicate-suppressed deterministic Risk Engine | `VERIFIED` | Verified in `test_core_logic.py`, `test_soc_orchestration.py`, and live probe. |
+| **Response & Reports** | RBAC-gated `ResponseAction`, dry-run default execution, verification & incident reopen on failure, 13-section JSON/Markdown report | `VERIFIED` | Live containment adapters (firewall/EDR) are future integrations (`dry_run` default). |
+| **Live Collectors** | Background `asyncio.to_thread` loop (`30s`), `ERI-Monitored/` & `collector_inbox/` watcher, host interfaces/`netstat`/DNS, Windows App Log & USB `DriveType=2`, `CollectorHealthRecord`, `eri_collector.py` offline buffer | `VERIFIED` / `PARTIAL` | IMAP requires `.env` creds; Windows `Security`/`Sysmon` logs require Admin privileges. |
+| **Frontend UI** | 17-page Command Center (`#0B1120` / `#0F172A` / `#151F32` / `#38BDF8`), Dashboard + Live Event Stream, Investigations, Agent Network (Pipeline + Graph + Radar + Timeline), Incidents, Correlation Explorer, Data Sources | `VERIFIED` | `tsc -b && vite build` passes with `0` errors. |
+| **Scenario Replay** | Explicit on-demand `POST /api/replay/load` + Dashboard button (`RECORDED_DATA`), separated from default `ERI_OPERATING_MODE=live` | `VERIFIED` | Verified in `test_live_collectors.py` and live probe (`0` fake incidents on startup). |

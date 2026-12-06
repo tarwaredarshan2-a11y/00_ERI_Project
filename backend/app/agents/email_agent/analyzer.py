@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import email
+import hashlib
 import re
 import uuid
 from datetime import datetime, timezone
@@ -312,6 +313,7 @@ def analyze_email(
         },
         limitations=limitations,
         method="perception_decision_action_4module_weighted",
+        hash_ref=hashlib.sha256(raw_eml).hexdigest() if raw_eml else None,
     )
 
     return {
