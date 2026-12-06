@@ -139,6 +139,40 @@ def create_investigation(
     return ingest_security_event(req=req, db=db, current_user=current_user)
 
 
+@router.post("/investigations/{investigation_id}/events")
+def append_investigation_event(
+    investigation_id: str,
+    req: IngestEventRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    inv = (
+        db.query(InvestigationRecord)
+        .filter(
+            InvestigationRecord.investigation_id == investigation_id,
+            InvestigationRecord.organisation_id == current_user.organisation_id,
+        )
+        .first()
+    )
+    if not inv:
+        raise HTTPException(status_code=404, detail="Investigation not found")
+    try:
+        event = normalize_ingestion_event(
+            event_type=req.event_type,
+            payload=req.payload,
+            organisation_id=current_user.organisation_id,
+            source_id=req.source_id,
+            source_type=req.source_type,
+            is_synthetic=req.is_synthetic,
+            timestamp=req.timestamp,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    event.investigation_id = investigation_id
+    supervisor = InvestigationSupervisor(db=db)
+    return supervisor.run_investigation(event=event, title=inv.title)
+
+
 @router.get("/investigations")
 def list_investigations(
     db: Session = Depends(get_db),

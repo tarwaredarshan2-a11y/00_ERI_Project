@@ -218,6 +218,7 @@ class InvestigationStateManager:
         organisation_id: str,
         task_id: str,
         depth: int,
+        allowed_indicator_types: list[str] | None = None,
     ) -> AgentContext:
         inv = self.get_investigation(investigation_id)
         ev_rows = (
@@ -228,6 +229,7 @@ class InvestigationStateManager:
         shared_findings = [
             {
                 "finding_id": e.finding_id,
+                "evidence_id": e.evidence_id,
                 "agent_name": e.agent_name,
                 "severity": e.severity,
                 "finding_type": e.finding_type,
@@ -236,7 +238,14 @@ class InvestigationStateManager:
             }
             for e in ev_rows
         ]
-        shared_indicators = json.loads(inv.indicators_json or "[]") if inv else []
+        all_indicators = json.loads(inv.indicators_json or "[]") if inv else []
+        if allowed_indicator_types:
+            allowed_set = set(allowed_indicator_types)
+            shared_indicators = [
+                ind for ind in all_indicators if ind.get("indicator_type") in allowed_set
+            ]
+        else:
+            shared_indicators = all_indicators
         missing = json.loads(inv.missing_telemetry_json or "[]") if inv else []
         return AgentContext(
             investigation_id=investigation_id,

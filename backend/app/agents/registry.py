@@ -78,6 +78,7 @@ class EmailSpecialistAgent(BaseAgent):
         proposals: list[AgentTaskProposal] = []
         indicators: list[SecurityIndicator] = []
         missing: list[str] = []
+        missing: list[str] = []
 
         details = res.get("email_details", {})
         recipient = details.get("recipient") or payload.get("recipient") or ""
@@ -301,6 +302,7 @@ class NetworkSpecialistAgent(BaseAgent):
 
         proposals: list[AgentTaskProposal] = []
         indicators: list[SecurityIndicator] = []
+        missing: list[str] = []
         for ev in events:
             if ev.get("domain"):
                 indicators.append(SecurityIndicator(indicator_type="domain", value=str(ev["domain"]), source_agent="network_security"))
@@ -394,6 +396,7 @@ class EndpointLogSpecialistAgent(BaseAgent):
 
         proposals: list[AgentTaskProposal] = []
         indicators: list[SecurityIndicator] = []
+        missing: list[str] = []
         for ev in events:
             if ev.get("user"):
                 indicators.append(SecurityIndicator(indicator_type="user", value=str(ev["user"]), source_agent="log_analysis"))
@@ -430,10 +433,39 @@ class EndpointLogSpecialistAgent(BaseAgent):
                     )
                 )
 
+            # USB / removable-media file activity -> propose File Agent inspection when accessible
+            usb_file = ev.get("usb_file_path") or ev.get("file_path")
+            file_bytes = ev.get("file_content")
+            if usb_file and (file_bytes is not None or "usb" in str(ev.get("event_type", "")).lower()):
+                fname = str(usb_file).split("\\")[-1].split("/")[-1] or "usb_sample.bin"
+                if file_bytes is not None:
+                    proposals.append(
+                        _new_proposal(
+                            context.investigation_id,
+                            "log_analysis",
+                            "file_security",
+                            "file",
+                            fname,
+                            f"USB/endpoint file activity observed at '{usb_file}'; inspect file via File Agent.",
+                            "high",
+                            context.depth + 1,
+                            {
+                                "filename": fname,
+                                "content": file_bytes,
+                                "device": ev.get("device") or ev.get("hostname") or "",
+                                "recipient": ev.get("user") or "",
+                                "source_id": f"SRC-USB-FILE-{context.investigation_id}",
+                            },
+                        )
+                    )
+                else:
+                    missing.append(f"USB file '{usb_file}' not accessible for static File Agent inspection")
+
         return AgentExecutionResult(
             finding=finding,
             proposals=proposals,
             extracted_indicators=indicators,
+            missing_telemetry=missing,
             details={"detections": res.get("detections", []), "events_processed": res.get("events_processed", 0)},
         )
 

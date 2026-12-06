@@ -100,13 +100,35 @@ class InvestigationSupervisor:
 
     def run_investigation(self, event: SecurityEvent, title: str | None = None) -> dict[str, Any]:
         started = time.monotonic()
-        orch_id = f"ORCH-{uuid.uuid4().hex[:6].upper()}"
-        inv = self.state.create_investigation(
-            organisation_id=event.organisation_id,
-            title=title or f"{event.event_type.title()} investigation ({event.source_id})",
-            event=event,
-            orchestration_id=orch_id,
+        existing_inv = (
+            self.state.get_investigation(event.investigation_id)
+            if event.investigation_id
+            else None
         )
+        if existing_inv:
+            inv = existing_inv
+            orch_id = inv.orchestration_id or f"ORCH-{uuid.uuid4().hex[:6].upper()}"
+            self.state.record_security_event(event, inv.investigation_id)
+            self.state.add_indicators(inv.investigation_id, [i.model_dump() for i in event.indicators])
+            self.state.record_audit(
+                organisation_id=event.organisation_id,
+                investigation_id=inv.investigation_id,
+                incident_id=inv.incident_id,
+                actor="InvestigationSupervisor",
+                event_type="late_event_reassessment",
+                details=f"Late-arriving {event.event_type} event ({event.event_id}) attached for reassessment.",
+            )
+            latest_incident_id: str | None = inv.incident_id
+        else:
+            orch_id = f"ORCH-{uuid.uuid4().hex[:6].upper()}"
+            inv = self.state.create_investigation(
+                organisation_id=event.organisation_id,
+                title=title or f"{event.event_type.title()} investigation ({event.source_id})",
+                event=event,
+                orchestration_id=orch_id,
+            )
+            latest_incident_id = None
+
         self.state.update_status(inv.investigation_id, InvestigationStatus.TRIAGING.value)
 
         queue = TaskQueue()
@@ -121,7 +143,6 @@ class InvestigationSupervisor:
         proposals_log: list[dict[str, Any]] = []
         tasks_log: list[dict[str, Any]] = []
         all_findings: list[dict[str, Any]] = []
-        latest_incident_id: str | None = None
         step = 1
 
         self.state.update_status(inv.investigation_id, InvestigationStatus.INVESTIGATING.value)
@@ -183,8 +204,13 @@ class InvestigationSupervisor:
                 event.organisation_id,
             )
 
+            cap = self.capability_registry.get_capability(task.agent_name)
             ctx = self.state.build_agent_context(
-                inv.investigation_id, event.organisation_id, task.task_id, task.depth
+                inv.investigation_id,
+                event.organisation_id,
+                task.task_id,
+                task.depth,
+                allowed_indicator_types=cap.supported_indicator_types if cap else None,
             )
             outcome = self.dispatcher.dispatch(task, runtime_payload, ctx)
 

@@ -62,6 +62,13 @@ class TaskDispatcher:
             try:
                 res = future.result(timeout=effective_timeout)
                 executor.shutdown(wait=False, cancel_futures=True)
+                if not isinstance(res, AgentExecutionResult):
+                    return DispatchOutcome(
+                        status="failed",
+                        error_message=f"Invalid response from agent '{task.agent_name}': expected AgentExecutionResult, got {type(res).__name__}.",
+                        attempts=attempts,
+                        duration_ms=int((time.monotonic() - started) * 1000),
+                    )
                 return DispatchOutcome(
                     status="completed",
                     result=res,
