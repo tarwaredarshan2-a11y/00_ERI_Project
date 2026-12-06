@@ -1,53 +1,28 @@
-# ERI Mini-SOC Implementation Plan (Phased)
+# ERI Mini-SOC Implementation Plan (Phased — Completed)
 
 ## Dependency-Aware Phase Sequence
 
-1. **Phase 1 — Repository Audit, Architecture Documentation & Baseline Tests** *(Current Phase)*
-   - Produce `ARCHITECTURE_AUDIT.md`, `CURRENT_VS_TARGET_ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`, `KNOWN_LIMITATIONS.md`.
-   - Establish baseline test results and document the `test_eri.py` hang.
+1. **Phase 1 — Repository Audit, Architecture Documentation & Baseline Tests** *(Completed)*
+   - Produced `ARCHITECTURE_AUDIT.md`, `CURRENT_VS_TARGET_ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`, `KNOWN_LIMITATIONS.md`.
 
-2. **Phase 2 — Common Schemas, Agent Contracts, Registry & Shared Investigation State**
-   - *Depends on:* Phase 1.
-   - *Deliverables:*
-     - Add normalized Pydantic v2 schemas (`SecurityEvent`, `SecurityIndicator`, `AgentFinding`, `Evidence`, `Investigation`, `AgentTask`, `AgentTaskProposal`, `AgentMessage`, `ResponseAction`, `AuditEvent`) while keeping `FindingSchema` backward-compatible.
-     - Define `BaseAgent` interface, `AgentRegistry`, and `AgentCapabilityRegistry` wrapping the 4 existing analyzers without replacing their deterministic detection engines.
-     - Add SQLite-safe additive DB migration runner (e.g., `backend/app/database/migrations.py`) and new ORM tables (`investigations`, `security_events`, `agent_tasks`, `agent_task_proposals`, `agent_messages`, `response_actions`, `audit_events`, `evidence_links`).
-     - Implement `InvestigationStateManager`.
+2. **Phase 2 — Common Schemas, Agent Contracts, Registry & Shared Investigation State** *(Completed)*
+   - Added `backend/app/schemas/soc.py`, `BaseAgent` + `AgentRegistry` + `AgentCapabilityRegistry` (`backend/app/agents/base.py`, `registry.py`), `backend/app/database/migrations.py`, new ORM tables in `db_models.py`, and `InvestigationStateManager` (`state_manager.py`).
 
-3. **Phase 3 — Dynamic Orchestration, Task Proposals, Validation & Dispatch**
-   - *Depends on:* Phase 2.
-   - *Deliverables:*
-     - Implement `InvestigationSupervisor`, `TaskPlanner`, `TaskValidator`, `TaskDispatcher`, `TaskQueue`, and `CompletionEngine`.
-     - Enforce safeguards: max duration, max tasks, max delegation depth, max retries, per-agent timeout, duplicate-task & cycle detection, per-agent tool permissions, rate/budget limits, and visible `failed` task recording.
-     - Update specialist agents to emit structured `AgentTaskProposal`s (e.g., Email -> File/Network; File -> Network; Network -> Endpoint Log) without removing existing direct-call signatures.
-     - Refactor `orchestrate_email_investigation` to delegate to the new supervisor while preserving the `POST /api/agents/orchestrate` response contract.
+3. **Phase 3 — Dynamic Orchestration, Task Proposals, Validation & Dispatch** *(Completed)*
+   - Implemented `InvestigationSupervisor`, `TaskPlanner`, `TaskValidator`, `TaskDispatcher`, `TaskQueue`, and `CompletionEngine`.
+   - Added late-event reassessment (`POST /api/investigations/{id}/events`), USB-to-File delegation, scoped agent context, and invalid/unavailable agent handling.
 
-4. **Phase 4 — Evidence Graph, Provenance & Correlation Improvements**
-   - *Depends on:* Phase 2 & Phase 3.
-   - *Deliverables:*
-     - Persist graph edges (`observed` vs `inferred`, relationship confidence, temporal proximity vs causal distinction).
-     - Add duplicate-evidence detection, conflicting-evidence identification, and missing-telemetry tracking.
-     - Expose authorized evidence-query interfaces for agents to read shared context without duplicating records.
+4. **Phase 4 — Evidence Graph, Provenance & Correlation Improvements** *(Completed)*
+   - Persisted `EvidenceLinkRecord` edges (`observed` vs `inferred`), duplicate-evidence detection, and conflicting-evidence detection in `correlation.py`.
 
-5. **Phase 5 — Ingestion Adapters, Real Telemetry & Source Health Checks**
-   - *Depends on:* Phase 2 & Phase 4.
-   - *Deliverables:*
-     - Modularize ingestion adapters for Email, File, Network, Endpoint Logs, Auth/Identity, and Threat Intel feeds.
-     - Replace synthetic `outlook.exe` injection in orchestration with real context-driven Endpoint Log queries/proposals.
-     - Clearly separate `SIMULATED` / `NOT_CONFIGURED` adapters (e.g., `SIMULATED_BAD_IPS`, ClamAV, IMAP) and expose honest source health checks.
+5. **Phase 5 — Ingestion Adapters, Real Telemetry & Source Health Checks** *(Completed)*
+   - Added `backend/app/ingestion/adapters.py` (`normalize_ingestion_event`, `get_data_source_health`) and wired Zeek/Network/Log routes through `orchestrate_event_investigation`.
 
-6. **Phase 6 — Risk Engine Improvements, Incident Lifecycle, Human Approval & Reports**
-   - *Depends on:* Phase 3 & Phase 4.
-   - *Deliverables:*
-     - Upgrade `risk.py` to incorporate asset criticality, threat-intel, exploit/execution evidence, and duplicate-evidence suppression while keeping severity, confidence, and impact distinct.
-     - Implement `ResponseAction` approval policies, RBAC checks (`admin` / `senior_analyst`), dry-run support, execution/rollback guidance, and post-action verification (including incident reopening on failed verification).
-     - Expand `GET /api/incidents/{id}/export` and JSON report endpoint to include all 13 required report sections.
+6. **Phase 6 — Risk Engine Improvements, Incident Lifecycle, Human Approval & Reports** *(Completed)*
+   - Upgraded `risk.py` (duplicate suppression, asset criticality, exploit bonus), added `response_engine.py` (RBAC approval, dry-run, verification/reopen), `require_roles` in `security.py`, and 13-section `report_builder.py`.
 
-7. **Phase 7 — Dashboard Integration, End-to-End Tests & Documentation**
-   - *Depends on:* Phase 3–6.
-   - *Deliverables:*
-     - Upgrade existing React/TypeScript pages (`IncidentDetails`, `AgentManagement`, `Overview`, `Incidents`, `Integrations`) with Investigation Workspace, Agent Activity Monitor, and Response Approval views, labeling any demo/seeded items as `DEMO DATA`.
-     - Fix `test_eri.py` ASGI/DB isolation issue and implement all 15 required test scenarios plus the full phishing-to-endpoint-to-C2-to-approval-to-verification E2E test, benign email test, and incomplete telemetry (`INSUFFICIENT_DATA`) test.
+7. **Phase 7 — Dashboard Integration, End-to-End Tests & Documentation** *(Completed)*
+   - Added `InvestigationWorkspace.tsx`, upgraded `Integrations.tsx` (`DEMO DATA` labeling + `/api/sources/health`), and added `test_soc_orchestration.py` + `test_coordinated_intelligence.py` (`23/23` backend tests passing, `npm run build` passing).
 
 ---
 

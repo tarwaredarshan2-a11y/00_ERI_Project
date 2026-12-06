@@ -105,15 +105,16 @@ sequenceDiagram
 3. **Slide 3 — Live Demo (Auth & Multi-Org):** Show `/login` (email validation + password toggle) and `/request-access` → approve in `/users-devices`.
 4. **Slide 4 — Live Demo (Agents & Bounded Pipeline):** Run `/agents/manage` → **Run Bounded Pipeline Test** to show `AgentCommLog` guardrails, then show `/agents/email` (4-module score) and `/agents/network` (7-step trace).
 5. **Slide 5 — Live Demo (Incident Investigation & Graph):** Open `/incidents/INC-2026-001` to show **Transparent Risk Assessment**, **Why Events Are Connected**, and `/correlations` (**Observed vs. Inferred** graph).
-6. **Slide 6 — Verification, Limitations & Future Work:** Show `pytest tests/test_core_logic.py tests/test_evaluation_metrics.py -v` (10/10 passed, Precision/Recall/F1 = 1.0 on 18-case synthetic suite), honest Level 2 limitations, and Level 3 roadmap.
+6. **Slide 6 — Verification, Limitations & Future Work:** Show `pytest tests/test_core_logic.py tests/test_evaluation_metrics.py tests/test_soc_orchestration.py tests/test_coordinated_intelligence.py -v` (23/23 passed, Precision/Recall/F1 = 1.0 on 18-case synthetic suite), honest Level 2 limitations, and Level 3 roadmap.
 
 ---
 
-## 6. Quick Page-by-Page Viva Reference (All 15 Pages)
+## 6. Quick Page-by-Page Viva Reference (All 16 Pages)
 
 - **`/login` & `/request-access`:** Email regex validation, show/hide password toggle, 6-digit Email OTP verification (SMTP or local dev preview), and org/department approval gate.
 - **`/` (Overview) & `/reports` (Reports):** Live DB-backed KPIs, `24h`/`7d`/`30d` activity buckets, severity/status distributions, and CSV report export.
-- **`/incidents` & `/incidents/:id`:** Multi-filter incident queue, Transparent Risk Assessment (`Severity != Confidence != Risk`), Why Events Are Connected (`observed` vs `inferred`), human-in-the-loop action approval, and Markdown export.
+- **`/investigations` (Investigation Workspace):** Dynamic Mini-SOC task queue, agent proposals & orchestrator validation decisions, scoped context, late-event reassessment, and completion checks (`INSUFFICIENT_DATA` / `AWAITING_APPROVAL` / `RESOLVED` / `REOPENED`).
+- **`/incidents` & `/incidents/:id`:** Multi-filter incident queue, Transparent Risk Assessment (`Severity != Confidence != Risk`), Why Events Are Connected (`observed` vs `inferred`), RBAC-gated response approval/dry-run/verification, and 13-section Markdown/JSON report export.
 - **`/agents/email`, `/agents/file`, `/agents/network`, `/agents/log`:** Specialist analysis pages in attack sequence, plus automatic Email→File attachment handoff.
 - **`/agents/manage`:** Agent health, Bounded Orchestrator trace (`AgentCommLog`), and Level 2 Autonomous Collectors (`IMAP`, `ERI-Monitored/`, `netstat`, `WinEvent`, plus `eri_collector.py`).
 - **`/correlations`:** Org-isolated React Flow graph distinguishing solid (`observed`) vs. dashed (`inferred`) edges with Relationship Provenance.

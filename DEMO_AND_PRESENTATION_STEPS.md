@@ -11,10 +11,10 @@ Use this guide during your final presentation. For **every screen and step**, yo
    ```powershell
    Remove-Item -ErrorAction SilentlyContinue backend\eri.db
    ```
-3. Run the automated verification suite in VS Code Terminal so you can show `10/10 passed` + labeled benchmark metrics:
+3. Run the automated verification suite in VS Code Terminal so you can show `23/23 passed` + labeled benchmark metrics:
    ```powershell
    cd backend
-   .\.venv\Scripts\pytest.exe tests/test_core_logic.py tests/test_evaluation_metrics.py -v -s
+   .\.venv\Scripts\pytest.exe tests/test_core_logic.py tests/test_evaluation_metrics.py tests/test_soc_orchestration.py tests/test_coordinated_intelligence.py -v -s
    ```
 
 ---

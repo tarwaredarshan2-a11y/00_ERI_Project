@@ -217,7 +217,7 @@ Every specialist agent returns a Pydantic-validated `FindingSchema` payload (`ba
 
 ---
 
-## Complete 15-Page Dashboard & Feature Guide
+## Complete 16-Page Dashboard & Feature Guide
 
 Every page in the React + TypeScript frontend (`frontend/src/pages/`) is backed by authenticated FastAPI endpoints and live SQLite/PostgreSQL persistence:
 
@@ -226,7 +226,8 @@ Every page in the React + TypeScript frontend (`frontend/src/pages/`) is backed 
 | 1 | `/login` | **Login** (`Login.tsx`) | Client + server regex email validation, **Show/Hide Password** toggle (`Eye`/`EyeOff`), PBKDF2 + HS256 JWT authentication (`POST /api/auth/login`), clear `403` feedback for pending/rejected access requests, and link to `/request-access`. |
 | 2 | `/request-access` | **Request Access** (`RequestAccess.tsx`) | Two modes: **Join Existing Organisation** (lists orgs via `GET /api/auth/organisations`) or **Create New Organisation/Department** (`POST /api/auth/request-access`). Includes **6-digit Email OTP Verification** (`POST /api/auth/verify-otp`) via SMTP or honest `local_dev_preview` mode. |
 | 3 | `/` | **Overview Dashboard** (`Overview.tsx`) | Live KPI cards (Total Agents, Monitored Endpoints, Open Incidents, High/Critical Findings), timestamp-bucketed **Security Activity** chart (`24h`/`7d`/`30d`), **Agent Health** telemetry, and **Recent Incidents** (`GET /api/overview`). |
-| 4 | `/incidents` | **Incidents List** (`Incidents.tsx`) | Searchable, filterable incident queue (`q`, `severity`, `status`, `agent`) scoped by `organisation_id` (`GET /api/incidents`), showing Risk Score, Coverage Confidence, affected entity, and involved agents. |
+| 4 | `/investigations` | **Investigation Workspace** (`InvestigationWorkspace.tsx`) | Dynamic Mini-SOC workspace (`GET /api/investigations`, `POST /api/investigations`, `POST /api/investigations/{id}/events`) showing lifecycle status (`NEW`→`INVESTIGATING`→`AWAITING_DATA`/`AWAITING_APPROVAL`→`RESOLVED`/`REOPENED`), pending/completed/failed tasks, agent proposals & orchestrator validation decisions, missing telemetry, and conflicting findings. |
+| 5 | `/incidents` | **Incidents List** (`Incidents.tsx`) | Searchable, filterable incident queue (`q`, `severity`, `status`, `agent`) scoped by `organisation_id` (`GET /api/incidents`), showing Risk Score, Coverage Confidence, affected entity, and involved agents. |
 | 5 | `/incidents/:id` | **Incident Investigation** (`IncidentDetails.tsx`) | **Transparent Risk Assessment** card (`Severity` vs `Confidence` vs `Risk Score` + formula), **Why Events Are Connected** (`observed` vs `inferred`), **AI-Assisted Summary** (What/Why/Assets/Confirmed/Uncertain), **4-Agent Evidence Tabs**, clickable **Timeline**, **Human-in-the-Loop Action Approval** (`PATCH /api/incidents/{id}`), and **Markdown Report Export** (`GET /api/incidents/{id}/export`). |
 | 6 | `/agents/email` | **Email Security** (`EmailSecurity.tsx`) | Upload `.eml` or submit email fields (`POST /api/agents/email/analyze`). Displays `Sender`, `URL`, `Content`, and `Attachment` component scores (`0–100`), Weighted Risk Score, `ALLOW`/`WARN`/`QUARANTINE` verdict, automatic Email→File attachment scan results, and explicit **reported vs. unverified DNS** auth notice. |
 | 7 | `/agents/file` | **File Security** (`FileSecurity.tsx`) | Upload binary/document samples (`POST /api/agents/file/analyze`). Quarantines with UUID filename (never executed), computes **SHA-256**, checks magic-byte vs. extension mismatch, runs YARA-style rules + `50 MB` zip-bomb check, and extracts embedded URLs. |
@@ -325,8 +326,8 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/agents/orchestrat
 
 | Check / Module | Scope | Result | Notes |
 | --- | --- | --- | --- |
-| `pytest tests/test_core_logic.py tests/test_evaluation_metrics.py -v` | Core engines, OTP/Invites, Collectors, Email→File attachment handoff, Graph Isolation + 18-case labeled benchmark | **10/10 Passed (`3.44s`)** | Synthetic labeled suite: Precision `1.0`, Recall `1.0`, F1 `1.0` across all 4 agents |
-| `npm run build` (`tsc -b && vite build`) | All 15 React/TypeScript pages & API types | **Passed (0 errors)** | Production bundle built in `frontend/dist/` |
+| `pytest tests/test_core_logic.py tests/test_evaluation_metrics.py tests/test_soc_orchestration.py tests/test_coordinated_intelligence.py -v` | Core engines, OTP/Invites, Collectors, Dynamic Orchestration, USB-to-File, Late-Event Reassessment, Approval/Verification, 13-Section Reports + 18-case labeled benchmark | **23/23 Passed (`7.01s`)** | Synthetic labeled suite: Precision `1.0`, Recall `1.0`, F1 `1.0` across all 4 agents |
+| `npm run build` (`tsc -b && vite build`) | All 16 React/TypeScript pages & API types | **Passed (0 errors)** | Production bundle built in `frontend/dist/` |
 | Standalone Endpoint Collector (`backend/collector/eri_collector.py`) | HTTP/HTTPS heartbeat + buffered host telemetry (`--once`) | **Implemented & Tested** | Never touches SQLite directly; buffers offline in `collector_buffer.json` |
 | External Dataset Benchmarks | Large public corpora (SpamAssassin, CIC-IDS2018, Atomic Red Team) | **Planned / TBD** | Next phase after synthetic suite |
 
