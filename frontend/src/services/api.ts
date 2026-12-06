@@ -69,15 +69,22 @@ export const AGENT_META: Record<
 
 export function formatUtcTimestamp(iso: string): string {
   try {
-    const d = new Date(iso);
-    return d.toLocaleString("en-GB", {
+    const trimmed = iso.trim();
+    const hasZone = /([zZ]|[+-]\d{2}:\d{2})$/.test(trimmed);
+    const normalized = hasZone ? trimmed : `${trimmed.replace(" ", "T")}Z`;
+    const d = new Date(normalized);
+    if (Number.isNaN(d.getTime())) {
+      return iso;
+    }
+    return `${d.toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata",
       day: "2-digit",
       month: "short",
       year: "numeric",
       hour: "2-digit",
       minute: "2-digit",
-      timeZoneName: "short",
-    });
+      hour12: true,
+    })} IST`;
   } catch {
     return iso;
   }
