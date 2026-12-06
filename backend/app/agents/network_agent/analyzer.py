@@ -92,16 +92,30 @@ def _tool_find_related_hosts(events: list[dict[str, Any]]) -> dict[str, Any]:
 def _tool_analyze_ports(events: list[dict[str, Any]]) -> dict[str, Any]:
     suspicious = []
     ports = set()
+    port_scan_detected = False
     for e in events:
-        port = int(e.get("dst_port") or e.get("destination_port") or 0)
+        port = int(e.get("dst_port") or e.get("destination_port") or e.get("port") or 0)
         dst_ip = str(e.get("dst_ip") or e.get("destination_ip") or "")
+        conns = int(e.get("connections") or 0)
+        interval_min = e.get("interval_minutes")
         if port:
             ports.add(port)
         if port in SUSPICIOUS_PORTS:
             suspicious.append(f"Connection to uncommon/C2-associated port {port} ({dst_ip})")
+        if port == 445 and (conns >= 10 or (interval_min is not None and float(interval_min) <= 5)):
+            port_scan_detected = True
+            suspicious.append(
+                f"Rapid SMB port-445 probing ({conns or 'multiple'} connections to {dst_ip or 'target'})"
+            )
     if len(ports) >= 5:
+        port_scan_detected = True
         suspicious.append(f"Multi-port reconnaissance pattern across {len(ports)} distinct destination ports")
-    return {"tool": "analyze_ports", "findings": suspicious, "distinct_ports": sorted(ports)}
+    return {
+        "tool": "analyze_ports",
+        "findings": suspicious,
+        "distinct_ports": sorted(ports),
+        "port_scan_detected": port_scan_detected,
+    }
 
 
 def _tool_analyze_dns(events: list[dict[str, Any]]) -> dict[str, Any]:
@@ -218,7 +232,72 @@ def analyze_network_events(
         if order.get(sev, 0) > order.get(max_sev, 0):
             max_sev = sev
 
+    def _step_narrative(tool_name: str, obs: dict[str, Any]) -> tuple[str, dict[str, Any], str, str, str]:
+        target_desc = dest_ips[0] if dest_ips else (domains[0] if domains else "supplied network events")
+        host_desc = src_ips[0] if src_ips else "endpoint"
+        if tool_name == "analyze_pcap":
+            return (
+                f"Observed {len(events)} flow/DNS metadata record(s) involving {host_desc} -> {target_desc}.",
+                {"event_count": len(events)},
+                "Establish baseline protocol and outbound byte volume from available metadata.",
+                str(obs.get("summary", "")),
+                "Metadata baseline captured; proceeding to DNS and port inspection (no raw packet decryption performed).",
+            )
+        if tool_name == "analyze_dns":
+            hits = obs.get("findings", [])
+            return (
+                f"Inspecting {len(domains)} domain label(s) for suspicious TLDs or high-entropy DGA patterns.",
+                {"domains": domains[:5]},
+                "Check domain entropy and TLD risk before attributing C2 behavior.",
+                "; ".join(hits) if hits else "No high-entropy or suspicious-TLD domains observed.",
+                "Elevated risk due to suspicious domain characteristics." if hits else "DNS labels appear benign within local heuristics.",
+            )
+        if tool_name == "analyze_ports":
+            hits = obs.get("findings", [])
+            return (
+                f"Evaluating destination ports ({obs.get('distinct_ports', [])}) for C2 ports or rapid probing.",
+                {"distinct_ports": obs.get("distinct_ports", [])},
+                "Distinguish standard web/service ports from C2 ports or SMB/multi-port scanning.",
+                "; ".join(hits) if hits else "All observed destination ports are outside C2/probing signatures.",
+                "Port anomaly or reconnaissance pattern detected; corroborating with beaconing check." if hits else "No suspicious port usage or port-scan burst detected.",
+            )
+        if tool_name == "detect_beaconing":
+            hits = obs.get("details", [])
+            return (
+                f"Checking connection counts and intervals across {len(events)} event(s) for periodic C2 beacons.",
+                {"event_count": len(events)},
+                "Determine whether repeated connections follow a periodic beaconing cadence.",
+                "; ".join(hits),
+                "Periodic multi-connection pattern observed; requires host process corroboration." if obs.get("beacon_like") else "No periodic beaconing cadence detected.",
+            )
+        if tool_name == "check_ip_reputation":
+            return (
+                f"Checking whether threat-intel reputation is available for {len(dest_ips)} destination IP(s).",
+                {"dest_ips": dest_ips[:5]},
+                "Verify IP reputation only if a live threat-intelligence feed is configured.",
+                str(obs.get("note", "")),
+                "External IP reputation remains unverified (no live feed configured); do not treat absence as clean.",
+            )
+        if tool_name == "search_network_logs":
+            hits = obs.get("large_transfers", [])
+            return (
+                f"Reviewing outbound byte transfers across {len(events)} flow(s) for potential exfiltration.",
+                {"threshold_bytes": 50_000_000},
+                "Flag unusually large outbound transfers (>50 MB) for exfiltration triage.",
+                "; ".join(hits) if hits else "No large outbound transfers exceeding 50 MB threshold.",
+                "Large outbound volume flagged for correlation." if hits else "Outbound transfer volume within normal threshold.",
+            )
+        techs = obs.get("techniques", [])
+        return (
+            f"Synthesizing {len(anomalies)} observed network anomaly(ies) into MITRE ATT&CK context.",
+            {"anomaly_count": len(anomalies)},
+            "Map only directly supported network behaviors to MITRE ATT&CK techniques.",
+            "; ".join(techs) if techs else "No MITRE ATT&CK techniques triggered.",
+            "Investigation ready to finalize with bounded confidence and explicit uncertainty.",
+        )
+
     mode = "deterministic"
+    port_scan_flagged = False
     for step_idx in range(1, MAX_STEPS + 1):
         unused = [t for t in tool_order if t not in executed]
         if not unused:
@@ -242,6 +321,8 @@ def analyze_network_events(
                 bump("high" if "High-entropy" in f else "medium")
         elif tool_name == "analyze_ports":
             obs = _tool_analyze_ports(events)
+            if obs.get("port_scan_detected"):
+                port_scan_flagged = True
             for f in obs["findings"]:
                 anomalies.append(f)
                 bump("high")
@@ -262,7 +343,7 @@ def analyze_network_events(
                 bump("medium")
         elif tool_name == "get_mitre_context":
             obs = _tool_get_mitre_context(
-                has_ports=any("port" in a.lower() for a in anomalies),
+                has_ports=any("port" in a.lower() or "probing" in a.lower() for a in anomalies),
                 has_dns_or_beacon=any("tld" in a.lower() or "entropy" in a.lower() or "periodic" in a.lower() for a in anomalies),
                 has_exfil=any("transfer" in a.lower() for a in anomalies),
             )
@@ -270,7 +351,20 @@ def analyze_network_events(
         else:
             obs = {}
 
-        trace.append({"step": step_idx, "stage": "Action/Observation", "tool": tool_name, "observation": obs})
+        p_text, args, d_reason, obs_text, reassess = _step_narrative(tool_name, obs)
+        trace.append(
+            {
+                "step": step_idx,
+                "stage": "Perception -> Decision -> Action -> Observation -> Reassessment",
+                "tool": tool_name,
+                "args": args,
+                "perception_text": p_text,
+                "decision_reason": d_reason,
+                "observation": obs,
+                "observation_text": obs_text,
+                "reassessment": reassess,
+            }
+        )
 
     related_hosts = _tool_find_related_hosts(events)
     corroboration = _tool_request_log_agent_investigation(anomalies)
@@ -306,16 +400,45 @@ def analyze_network_events(
         method=f"network_7step_investigation_{mode}",
     )
 
+    has_c2_signal = any(
+        "tld" in a.lower() or "entropy" in a.lower() or "c2-associated port" in a.lower() for a in unique_anomalies
+    )
+    if port_scan_flagged and not has_c2_signal:
+        threat_type = "Possible Port Reconnaissance"
+    elif unique_anomalies:
+        threat_type = "Possible C2 / Suspicious Network Activity"
+    else:
+        threat_type = "Benign Network Activity"
+
+    confidence_pct = 82 if (len(unique_anomalies) >= 2) else (68 if unique_anomalies else 55)
+    summary_text = (
+        f"{threat_type}: {'; '.join(unique_anomalies)}"
+        if unique_anomalies
+        else "No suspicious network patterns detected in the supplied metadata."
+    )
+    inference_text = (
+        "Metadata indicates potential adversarial network activity; endpoint process correlation is required to confirm compromise."
+        if unique_anomalies
+        else "Traffic metadata aligns with benign baseline activity within observed host telemetry."
+    )
+
     soc_report = {
-        "threat_type": "Possible C2 / Suspicious Network Activity" if unique_anomalies else "Benign Network Activity",
+        "threat_type": threat_type,
         "severity": max_sev.upper(),
+        "confidence": confidence_pct,
+        "summary": summary_text,
         "affected_host": src_ips[0] if src_ips else "unknown",
         "suspicious_destination": dest_ips[0] if dest_ips else (domains[0] if domains else "none"),
         "observed_facts": unique_anomalies,
+        "correlated_evidence": related_hosts["internal_hosts"],
         "related_internal_hosts": related_hosts["internal_hosts"],
+        "inference": inference_text,
         "mitre_context": mitre_list,
         "recommended_next_step": corroboration["reason"],
-        "remaining_uncertainty": ["Requires endpoint process/log corroboration to confirm compromise."],
+        "remaining_uncertainty": [
+            "Encrypted TLS payload content is not inspected in metadata mode.",
+            "Requires endpoint process/log corroboration to confirm compromise.",
+        ],
         "investigation_mode": mode,
         "steps_executed": len(trace),
         "max_steps": MAX_STEPS,
