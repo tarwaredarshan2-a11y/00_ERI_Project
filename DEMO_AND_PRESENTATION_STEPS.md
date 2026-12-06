@@ -7,15 +7,22 @@ Use this guide during your final presentation. For **every screen and step**, yo
 ## Pre-Demo Setup (Before Examiners Arrive)
 
 1. Open the project in VS Code: `c:\Users\DARSHAN TARWARE\3rd_Year\5th_Sem\06_Project\05_ERI_Project\00_ERI_Project`
-2. *(Optional)* Reset to a clean seeded database:
+2. *(Optional)* Reset to a clean Live Mode database:
    ```powershell
    Remove-Item -ErrorAction SilentlyContinue backend\eri.db
    ```
-3. Run the automated verification suite in VS Code Terminal so you can show `23/23 passed` + labeled benchmark metrics:
+3. *(First-time only, if `.venv` or `node_modules` are missing)*:
+   ```powershell
+   Copy-Item -ErrorAction SilentlyContinue .env.example .env
+   cd backend; python -m venv .venv; .\.venv\Scripts\pip.exe install -r requirements.txt; cd ..
+   cd frontend; npm install; cd ..
+   ```
+4. Run the automated verification suite in VS Code Terminal so you can show `31/31 passed` + labeled benchmark metrics:
    ```powershell
    cd backend
-   .\.venv\Scripts\pytest.exe tests/test_core_logic.py tests/test_evaluation_metrics.py tests/test_soc_orchestration.py tests/test_coordinated_intelligence.py -v -s
+   .\.venv\Scripts\pytest.exe tests/test_core_logic.py tests/test_evaluation_metrics.py tests/test_soc_orchestration.py tests/test_coordinated_intelligence.py tests/test_live_collectors.py tests/test_real_world_situations.py -v -s
    ```
+5. **Quick Launch:** Run `.\start_eri.ps1` from the project root (or use the two split terminals below).
 
 ---
 

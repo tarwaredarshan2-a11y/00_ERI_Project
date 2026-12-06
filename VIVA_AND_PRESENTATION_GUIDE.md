@@ -1,7 +1,23 @@
 # ERI — Viva & Final Presentation Guide
 
 **Project:** ERI (Evidence-Based Risk Intelligence)  
-**Purpose:** A complete walkthrough of ERI's architecture, all 4 specialist agents, the Central Coordinator, end-to-end attack correlation workflow, and viva Q&A for the final presentation.
+**Purpose:** A complete walkthrough of ERI's architecture, how to run it, all 4 specialist agents, the Central Coordinator, end-to-end attack correlation workflow, and viva Q&A for the final presentation.
+
+---
+
+## 0. How to Run ERI (Quick Commands)
+
+```powershell
+# First-time setup (if .venv / node_modules not installed yet)
+Copy-Item -ErrorAction SilentlyContinue .env.example .env
+cd backend; python -m venv .venv; .\.venv\Scripts\pip.exe install -r requirements.txt; cd ..
+cd frontend; npm install; cd ..
+
+# Launch Backend (port 8000) + Frontend (port 5173)
+.\start_eri.ps1
+```
+- **Open:** `http://localhost:5173` (Admin: `admin@eri-sec.local` / `ERI-Admin-2026!`)
+- **Run All 31 Tests:** `cd backend; .\.venv\Scripts\pytest.exe tests/test_core_logic.py tests/test_evaluation_metrics.py tests/test_soc_orchestration.py tests/test_coordinated_intelligence.py tests/test_live_collectors.py tests/test_real_world_situations.py -v`
 
 ---
 

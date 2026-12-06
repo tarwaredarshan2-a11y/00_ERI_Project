@@ -8,7 +8,46 @@
 
 **ERI (Evidence-Based Risk Intelligence)** — A local, 4-agent cybersecurity triage and investigation platform that correlates **Email**, **File**, **Network**, and **Endpoint Log** evidence into explainable, risk-scored incident reports.
 
-> **Presentation & Viva Docs:** See [DEMO_AND_PRESENTATION_STEPS.md](DEMO_AND_PRESENTATION_STEPS.md) for the step-by-step VS Code live demo & speaker script, and [VIVA_AND_PRESENTATION_GUIDE.md](VIVA_AND_PRESENTATION_GUIDE.md) for the technical deep-dive and viva Q&A.
+> **Presentation & Viva Docs:** See [DEMO_AND_PRESENTATION_STEPS.md](DEMO_AND_PRESENTATION_STEPS.md) for the step-by-step live demo & speaker script, [VIVA_AND_PRESENTATION_GUIDE.md](VIVA_AND_PRESENTATION_GUIDE.md) for the technical deep-dive and viva Q&A, and [docs/OPERATIONAL_MODEL.md](docs/OPERATIONAL_MODEL.md) for the real-world operational model.
+
+---
+
+## Quick Start — How to Run ERI (3 Easy Steps)
+
+### 1. First-Time Setup (Run Once)
+```powershell
+# 1. Create environment config
+Copy-Item .env.example .env
+
+# 2. Install Backend dependencies
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1        # Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+cd ..
+
+# 3. Install Frontend dependencies
+cd frontend
+npm install
+cd ..
+```
+
+### 2. Start ERI (Every Time)
+**Windows One-Command Launch:**
+```powershell
+.\start_eri.ps1
+```
+**Or Manual 2-Terminal Launch (Windows / Linux / macOS):**
+- **Terminal 1 (Backend):** `cd backend; .\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000`
+- **Terminal 2 (Frontend):** `cd frontend; npm run dev`
+
+### 3. Open & Sign In
+- **Dashboard:** `http://localhost:5173`
+- **Swagger API Docs:** `http://127.0.0.1:8000/docs`
+- **Admin Login:** `admin@eri-sec.local` / `ERI-Admin-2026!`
+- **Analyst Login:** `analyst@eri-sec.local` / `ERI-Analyst-2026!`
+- **Operating Mode:** Runs in **Live Mode** by default (`0` pre-seeded fake incidents; drop files/`.eml` into `ERI-Monitored/` or click **Load Scenario Replay (Demo)** on the Dashboard for a pre-loaded walkthrough).
+- **Run All Tests (`31/31`):** `cd backend; .\.venv\Scripts\pytest.exe tests/test_core_logic.py tests/test_evaluation_metrics.py tests/test_soc_orchestration.py tests/test_coordinated_intelligence.py tests/test_live_collectors.py tests/test_real_world_situations.py -v`
 
 ---
 
