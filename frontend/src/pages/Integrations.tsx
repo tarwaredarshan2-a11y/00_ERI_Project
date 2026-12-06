@@ -1,11 +1,11 @@
 import React from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Plug } from "lucide-react";
 import { MainLayout } from "../components/layout/MainLayout";
 import { Card } from "../components/ui/Card";
-import { Button } from "../components/ui/Button";
 import { StatusBadge } from "../components/ui/Badge";
 import { apiFetch, formatUtcTimestamp } from "../services/api";
+import { Link } from "react-router-dom";
 
 interface IntegrationItem {
   id: string;
@@ -25,7 +25,6 @@ interface SourceHealthItem {
 }
 
 export const Integrations: React.FC = () => {
-  const qc = useQueryClient();
   const { data: integrations = [] } = useQuery({
     queryKey: ["integrations"],
     queryFn: () => apiFetch<IntegrationItem[]>("/api/integrations"),
@@ -35,22 +34,16 @@ export const Integrations: React.FC = () => {
     queryFn: () => apiFetch<SourceHealthItem[]>("/api/sources/health"),
   });
 
-  const toggleMutation = useMutation({
-    mutationFn: (id: string) =>
-      apiFetch(`/api/integrations/${id}/toggle`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["integrations"] }),
-  });
-
   return (
     <MainLayout
       title="Integrations & Data Source Health"
-      subtitle="Live telemetry source health checks and configured integration connectors."
+      subtitle="Collector health is separate from recorded samples and unconfigured provider integrations."
     >
       <div className="space-y-6">
         <Card className="space-y-3">
           <div>
             <h2 className="text-[16px] font-semibold text-eri-text">Live Data Source Health</h2>
-            <p className="text-[12px] text-eri-muted">Actual runtime ingestion & telemetry readiness</p>
+            <p className="text-[12px] text-eri-muted">Runtime source state and collection scope</p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {sourcesHealth.map((s) => (
@@ -68,8 +61,12 @@ export const Integrations: React.FC = () => {
 
         <div>
           <div className="text-[11px] font-semibold uppercase tracking-wider text-[#FCD34D] mb-2">
-            DEMO DATA — Simulated Enterprise Connector Toggles
+            Provider integration records
           </div>
+          <p className="text-xs text-eri-muted mb-3">
+            These records do not connect a provider. Status changes require an implemented provider adapter.
+            Platform-owner Gmail OAuth is managed in the <Link className="text-eri-blue-light hover:underline" to="/platform-owner">Owner Console</Link>.
+          </p>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {integrations.map((item) => (
           <Card key={item.id} className="flex flex-col justify-between space-y-4">
@@ -97,12 +94,11 @@ export const Integrations: React.FC = () => {
               </div>
             </div>
 
-            <Button
-              variant={item.status === "connected" ? "secondary" : "primary"}
-              onClick={() => toggleMutation.mutate(item.id)}
-            >
-              {item.status === "connected" ? "Disconnect" : "Configure & Connect"}
-            </Button>
+            {item.status === "recorded_demo" && (
+              <div className="text-xs text-amber-300">
+                Recorded demonstration metadata only; no live data is ingested by this connector.
+              </div>
+            )}
           </Card>
         ))}
           </div>

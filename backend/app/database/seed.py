@@ -10,9 +10,8 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.security import hash_password
+from app.core.security import hash_password, verify_password
 from app.models.db_models import (
-    AgentStatusRecord,
     EndpointDeviceRecord,
     EvidenceRecord,
     IncidentRecord,
@@ -22,7 +21,7 @@ from app.models.db_models import (
 )
 
 
-def _register_real_local_host(db: Session, now: datetime) -> None:
+def _register_real_local_host(db: Session, now: datetime, organisation_id: str) -> None:
     hostname = socket.gethostname()
     dev_id = f"DEV-{hostname.upper()[:16]}"
     if db.query(EndpointDeviceRecord).filter(EndpointDeviceRecord.id == dev_id).first():
@@ -40,22 +39,23 @@ def _register_real_local_host(db: Session, now: datetime) -> None:
             user_email=f"{os.environ.get('USERNAME', 'local')}@{hostname.lower()}",
             status="online",
             last_seen=now,
-            organisation_id="ORG-001",
+            organisation_id=organisation_id,
         )
     )
 
 
 def seed_database(db: Session, include_replay_data: bool | None = None) -> None:
-    """Populate minimal auth/org/agent bootstrap; only seed demo/replay records when explicitly enabled."""
+    """Create the local demo workspace and an owner only from explicit environment credentials."""
     use_replay = settings.seed_demo_data if include_replay_data is None else include_replay_data
     now = datetime.now(timezone.utc)
 
-    if not db.query(Organisation).first():
-        db.add(
-            Organisation(
-                id="ORG-001",
-                name="Acme SME Holdings",
-                domain="acme-sme.local",
+    if settings.platform_owner_email and settings.platform_owner_password:
+        owner_org = db.query(Organisation).filter(Organisation.id == "ORG-PLATFORM").first()
+        if not owner_org:
+            owner_org = Organisation(
+                id="ORG-PLATFORM",
+                name="ERI Platform Owner Workspace",
+                domain="platform-owner.invalid",
                 settings_json=json.dumps(
                     {
                         "retention_days": 90,
@@ -63,85 +63,62 @@ def seed_database(db: Session, include_replay_data: bool | None = None) -> None:
                         "max_upload_size_mb": 25,
                         "llm_enabled": False,
                         "notify_critical_email": True,
-                        "operating_mode": settings.operating_mode,
                     }
                 ),
             )
-        )
-        db.add_all(
-            [
+            db.add(owner_org)
+            db.flush()
+        owner = db.query(User).filter(User.email == settings.platform_owner_email).first()
+        if owner is None:
+            db.add(
                 User(
-                    email="admin@eri-sec.local",
-                    full_name="Darshan Tarware",
-                    password_hash=hash_password("ERI-Admin-2026!"),
-                    role="admin",
-                    organisation_id="ORG-001",
-                ),
-                User(
-                    email="analyst@eri-sec.local",
-                    full_name="SOC Analyst",
-                    password_hash=hash_password("ERI-Analyst-2026!"),
-                    role="analyst",
-                    organisation_id="ORG-001",
-                ),
-            ]
-        )
-        db.add_all(
-            [
-                AgentStatusRecord(
-                    agent_name="email_security",
-                    display_name="Email Security Agent",
-                    status="active",
-                    last_heartbeat=now,
-                    tasks_completed=0,
-                    failed_tasks=0,
-                    avg_processing_ms=0,
-                    cpu_pct=0.0,
-                    mem_mb=0.0,
-                    recent_errors_json="[]",
-                ),
-                AgentStatusRecord(
-                    agent_name="file_security",
-                    display_name="File Security Agent",
-                    status="active",
-                    last_heartbeat=now,
-                    tasks_completed=0,
-                    failed_tasks=0,
-                    avg_processing_ms=0,
-                    cpu_pct=0.0,
-                    mem_mb=0.0,
-                    recent_errors_json="[]",
-                ),
-                AgentStatusRecord(
-                    agent_name="network_security",
-                    display_name="Network Security Agent",
-                    status="active",
-                    last_heartbeat=now,
-                    tasks_completed=0,
-                    failed_tasks=0,
-                    avg_processing_ms=0,
-                    cpu_pct=0.0,
-                    mem_mb=0.0,
-                    recent_errors_json="[]",
-                ),
-                AgentStatusRecord(
-                    agent_name="log_analysis",
-                    display_name="Log Analysis Agent",
-                    status="active",
-                    last_heartbeat=now,
-                    tasks_completed=0,
-                    failed_tasks=0,
-                    avg_processing_ms=0,
-                    cpu_pct=0.0,
-                    mem_mb=0.0,
-                    recent_errors_json="[]",
-                ),
-            ]
-        )
-        _register_real_local_host(db, now)
+                    email=settings.platform_owner_email,
+                    full_name=settings.platform_owner_name,
+                    password_hash=hash_password(settings.platform_owner_password),
+                    role="platform_owner",
+                    organisation_id=owner_org.id,
+                    is_active=True,
+                )
+            )
+        else:
+            owner.full_name = settings.platform_owner_name
+            if not verify_password(settings.platform_owner_password, owner.password_hash):
+                owner.password_hash = hash_password(settings.platform_owner_password)
+            owner.role = "platform_owner"
+            owner.organisation_id = owner_org.id
+            owner.is_active = True
         db.commit()
 
+    if settings.local_data_organisation_id:
+        configured_org = (
+            db.query(Organisation)
+            .filter(Organisation.id == settings.local_data_organisation_id)
+            .first()
+        )
+        if configured_org:
+            _register_real_local_host(db, now, configured_org.id)
+            db.commit()
+
     if use_replay:
+        if not db.query(Organisation).filter(Organisation.id == "ORG-001").first():
+            db.add(
+                Organisation(
+                    id="ORG-001",
+                    name="ERI Recorded Demo Workspace",
+                    domain="recorded-demo.invalid",
+                    settings_json=json.dumps(
+                        {
+                            "retention_days": 90,
+                            "require_human_approval": True,
+                            "max_upload_size_mb": 25,
+                            "llm_enabled": False,
+                            "notify_critical_email": True,
+                            "operating_mode": "replay",
+                        }
+                    ),
+                )
+            )
+            db.commit()
         seed_replay_scenario_data(db)
 
 
@@ -188,7 +165,7 @@ def seed_replay_scenario_data(db: Session) -> dict[str, int]:
                 id="INT-ZEEK",
                 name="Zeek Network Sensor",
                 category="Network",
-                status="connected",
+                status="recorded_demo",
                 last_sync=now - timedelta(minutes=4),
                 permissions_json=json.dumps(["conn.log", "dns.log", "http.log"]),
             ),
@@ -196,7 +173,7 @@ def seed_replay_scenario_data(db: Session) -> dict[str, int]:
                 id="INT-SYSMON",
                 name="Microsoft Sysmon",
                 category="Endpoint",
-                status="connected",
+                status="recorded_demo",
                 last_sync=now - timedelta(minutes=2),
                 permissions_json=json.dumps(["EventID 1, 3, 11, 22"]),
             ),
@@ -204,7 +181,7 @@ def seed_replay_scenario_data(db: Session) -> dict[str, int]:
                 id="INT-AUDITD",
                 name="Linux auditd",
                 category="Endpoint",
-                status="connected",
+                status="recorded_demo",
                 last_sync=now - timedelta(minutes=6),
                 permissions_json=json.dumps(["EXECVE", "USER_AUTH"]),
             ),

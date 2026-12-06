@@ -1,22 +1,24 @@
-# ERI Real-World Operational Model & Situational Intelligence
+# ERI Operational Model
 
-## 1. Deployment Configurations
-- **Local Deployment:** ERI FastAPI backend + SQLite + React dashboard + background live collectors run on one authorised machine (`ERI_OPERATING_MODE=live`).
-- **Organisation Deployment:** Central ERI server receives authenticated telemetry (`POST /api/collectors/heartbeat`, `POST /api/collectors/ingest`) from multiple `backend/collector/eri_collector.py` endpoint agents, correlating findings across devices and users while isolating data per `organisation_id`.
+## Deployment shape
 
-## 2. Continuous Operating Lifecycle
-1. Startup runs non-destructive migrations (`run_migrations`) and minimal auth/host bootstrap (`seed_database`, zero fake incidents in `live` mode).
-2. `_background_collector_loop` runs `run_all_collectors` every `30s` inside a worker thread (`asyncio.to_thread`), tracking per-source health in `CollectorHealthRecord`.
-3. Incoming events are normalized (`SecurityEvent`), deduplicated by `SHA-256` / `Message-ID`, and evaluated by `InvestigationSupervisor` (`AGENT PROPOSES -> VALIDATES -> DISPATCHES -> SHARED STATE UPDATES -> COMPLETION ENGINE`).
-4. Incidents and evidence persist in SQLite/PostgreSQL across restarts; analysts review, approve/reject (`POST /api/responses/{id}/decision`), dry-run/execute, and verify containment.
+ERI consists of a FastAPI backend, SQLAlchemy database (SQLite by default), React dashboard, and optional local collectors. A single-machine demonstration can collect only from that machine and configured folders. A central deployment can receive authenticated telemetry from separately run endpoint collectors, but it still requires explicit tenant configuration and secure transport.
 
-## 3. Situational Handling Summary
-- **Normal Activity:** Informational findings are recorded without creating false-positive incidents.
-- **Suspicious Email:** Triggers Email → File (attachments) → Network (external domains) → Log corroboration without assuming attachments were opened.
-- **USB / Quick Share / Bluetooth:** Detects removable drives (`DriveType=2`) and accessible file bytes (`Log -> File`); explicitly logs `missing_telemetry` when OS permissions or app channels do not expose file bytes.
-- **Suspicious Network / Auth / File Execution:** Correlates device, user, domain/IP, and process lineage; separates `observed` vs `inferred` links and never executes untrusted files.
+## Lifecycle
 
-## 4. Resilience & Failure Handling
-- Offline endpoint collector buffers events locally (`collector_buffer.json`).
-- Unconfigured IMAP, non-admin Windows Security logs, agent timeouts/crashes, and malformed agent outputs are recorded explicitly in `CollectorHealthRecord` and `AgentTaskRecord`—never silently treated as clean.
-- Investigations support cancellation (`POST /api/investigations/{id}/cancel`), late-arriving reassessment (`POST /api/investigations/{id}/events`), and `INSUFFICIENT_DATA` verdicts.
+1. On startup, ERI applies additive database migrations and optionally bootstraps a platform owner from environment credentials. Recorded scenario data is not loaded by default.
+2. If enabled, a background loop runs collector work outside the API event loop. The ordinary local collector interval is controlled by `AUTO_COLLECTOR_INTERVAL_SECONDS`; Gmail polling is separately bounded by `GMAIL_POLL_INTERVAL_SECONDS`.
+3. Sources submit bounded inputs: `.eml` or file bytes, IMAP/Gmail messages, local TCP/DNS metadata, selected Windows records, or supported Zeek text.
+4. A specialist agent produces a structured finding. The Coordinator may validate and dispatch follow-up tasks; risk gates, task limits, source availability, and time budgets determine which agents run.
+5. Findings, investigations, evidence references, tasks, communication traces, collector health, and incidents are persisted. Analysts review status and available response proposals in the dashboard.
+
+## What “automatic” means
+
+Automatic collection means only that an enabled collector periodically reads its configured source while the backend/endpoint collector is running. It does **not** mean all files, email providers, network traffic, or endpoints are monitored. A successful poll with no matching events is not a clean bill of health; inspect permission and health fields.
+
+## Resilience boundaries
+
+- Endpoint batches are buffered locally when the server is unavailable and submitted after reconnect.
+- Repeated endpoint events are deduplicated using persistent keys; source hashes and provider cursors provide additional deduplication in relevant paths.
+- Agent and collector errors are expected to be visible through task/source health. Operators must investigate stale heartbeat timestamps and error states.
+- PostgreSQL scale-out, high availability, immutable audit storage, backup/restore drills, retention enforcement, alert paging, and production containment adapters are not established by this prototype.

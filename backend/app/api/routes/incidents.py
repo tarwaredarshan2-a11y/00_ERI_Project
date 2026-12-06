@@ -33,6 +33,7 @@ def _to_finding(ev: EvidenceRecord) -> FindingSchema:
         agent_name=ev.agent_name,
         organisation_id=ev.organisation_id,
         source_id=ev.source_id,
+        data_origin=ev.data_origin,
         finding_type=ev.finding_type,
         severity=ev.severity,
         confidence=ev.confidence,
@@ -128,7 +129,10 @@ def get_incident_detail(
 
     ev_rows = (
         db.query(EvidenceRecord)
-        .filter(EvidenceRecord.incident_id == incident_id)
+        .filter(
+            EvidenceRecord.incident_id == incident_id,
+            EvidenceRecord.organisation_id == current_user.organisation_id,
+        )
         .order_by(EvidenceRecord.event_time.asc())
         .all()
     )

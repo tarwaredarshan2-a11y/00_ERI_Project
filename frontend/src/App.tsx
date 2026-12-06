@@ -19,6 +19,7 @@ import { Reports } from "./pages/Reports";
 import { Integrations } from "./pages/Integrations";
 import { UsersDevices } from "./pages/UsersDevices";
 import { Settings } from "./pages/Settings";
+import { PlatformOwner } from "./pages/PlatformOwner";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -57,6 +58,7 @@ export const App: React.FC = () => (
         <Route path="/integrations" element={<ProtectedRoute><Integrations /></ProtectedRoute>} />
         <Route path="/users-devices" element={<ProtectedRoute><UsersDevices /></ProtectedRoute>} />
         <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+        <Route path="/platform-owner" element={<ProtectedRoute><PlatformOwner /></ProtectedRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

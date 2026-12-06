@@ -20,6 +20,7 @@ export interface Finding {
   agent_name: AgentName | string;
   organisation_id: string;
   source_id: string;
+  data_origin: "LIVE" | "MANUAL" | "RECORDED" | "SIMULATED" | string;
   finding_type: string;
   severity: Severity | string;
   confidence: string;
@@ -122,14 +123,14 @@ export interface AgentHealth {
   agent_name: string;
   display_name: string;
   status: string;
-  last_heartbeat: string;
+  last_heartbeat: string | null;
   tasks_completed: number;
   failed_tasks: number;
-  avg_processing_ms: number;
+  avg_processing_ms: number | null;
   cpu_pct?: number;
   mem_mb?: number;
   findings_generated?: number;
-  recent_errors?: string[];
+  recent_errors?: { message: string; created_at: string }[];
 }
 
 export interface OverviewData {

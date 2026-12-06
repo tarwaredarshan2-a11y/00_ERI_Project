@@ -9,13 +9,13 @@ import secrets
 import time
 from typing import Any
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.database.session import get_db
-from app.models.db_models import User
+from app.models.db_models import Organisation, User
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -30,21 +30,30 @@ def _b64url_decode(data: str) -> bytes:
 
 
 def hash_password(password: str) -> str:
-    """Hash a password with PBKDF2-HMAC-SHA256 and a random 16-byte salt."""
+    """Hash a password with a versioned PBKDF2-HMAC-SHA256 record."""
     salt = secrets.token_hex(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
-    return f"pbkdf2_sha256${salt}${dk.hex()}"
+    iterations = 600_000
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations)
+    return f"pbkdf2_sha256${iterations}${salt}${dk.hex()}"
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
     """Verify a plaintext password against a stored PBKDF2 hash."""
-    try:
-        scheme, salt, expected_hex = stored_hash.split("$", 2)
-    except ValueError:
+    parts = stored_hash.split("$")
+    if len(parts) == 3:
+        scheme, salt, expected_hex = parts
+        iterations = 120_000
+    elif len(parts) == 4:
+        scheme, raw_iterations, salt, expected_hex = parts
+        try:
+            iterations = int(raw_iterations)
+        except ValueError:
+            return False
+    else:
         return False
-    if scheme != "pbkdf2_sha256":
+    if scheme != "pbkdf2_sha256" or not 1 <= iterations <= 2_000_000:
         return False
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations)
     return hmac.compare_digest(dk.hex(), expected_hex)
 
 
@@ -119,3 +128,43 @@ def require_roles(*allowed_roles: str):
         return current_user
 
     return _checker
+
+
+def require_platform_owner(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Restrict platform-wide administration to the separately bootstrapped owner."""
+    if current_user.role != "platform_owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Platform owner role required",
+        )
+    return current_user
+
+
+def get_endpoint_collector_organisation(
+    token: str | None = Header(None, alias="X-ERI-Collector-Token"),
+    db: Session = Depends(get_db),
+) -> str:
+    """Authenticate the separately installed endpoint collector with its scoped secret."""
+    if not settings.endpoint_collector_token or not settings.local_data_organisation_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Endpoint collector authentication is not configured.",
+        )
+    if not token or not hmac.compare_digest(token, settings.endpoint_collector_token):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid endpoint collector token.",
+        )
+    organisation = (
+        db.query(Organisation)
+        .filter(Organisation.id == settings.local_data_organisation_id)
+        .first()
+    )
+    if not organisation:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Endpoint collector organisation is not available.",
+        )
+    return organisation.id

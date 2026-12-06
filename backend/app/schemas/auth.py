@@ -5,7 +5,7 @@ import re
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
@@ -57,6 +57,9 @@ class AccessRequestCreate(BaseModel):
     requested_org_domain: str | None = None
     department: str = "Security Operations"
     justification: str = ""
+    requested_org_description: str = ""
+    intended_use: str = ""
+    team_size: int | None = Field(default=None, ge=1, le=10000)
 
     @field_validator("email")
     @classmethod
@@ -74,8 +77,8 @@ class AccessRequestCreate(BaseModel):
     @field_validator("password")
     @classmethod
     def check_password(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("Password must be at least 8 characters")
+        if len(v) < 12:
+            raise ValueError("Password must be at least 12 characters")
         return v
 
 
@@ -87,9 +90,17 @@ class AccessRequestOut(BaseModel):
     organisation_id: str | None
     requested_org_name: str | None
     requested_org_domain: str | None
+    requested_org_description: str = ""
+    intended_use: str = ""
+    team_size: int | None = None
     department: str
     justification: str
     status: str
+    owner_notification_status: str = "not_configured"
+    owner_notification_error: str = ""
+    applicant_notification_status: str = "not_sent"
+    applicant_notification_error: str = ""
+    review_reason: str = ""
     email_verified: bool = False
     delivery_mode: str = "local_dev_preview"
     dev_otp_preview: str | None = None
@@ -101,6 +112,7 @@ class AccessRequestOut(BaseModel):
 class AccessDecisionRequest(BaseModel):
     decision: Literal["approve", "reject"]
     role: Literal["analyst", "admin"] = "analyst"
+    reason: str = Field(default="", max_length=500)
 
 
 class OtpVerifyRequest(BaseModel):

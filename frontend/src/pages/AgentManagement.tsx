@@ -63,6 +63,7 @@ export const AgentManagement: React.FC = () => {
         {
           method: "POST",
           body: JSON.stringify({
+          is_synthetic: true,
             sender: "billing@spoofed-vendor.xyz",
             recipient: "finance@acme-sme.local",
             subject: "URGENT wire transfer verification",
@@ -112,7 +113,7 @@ export const AgentManagement: React.FC = () => {
   return (
     <MainLayout
       title="Agent Management"
-      subtitle="Monitor the availability, throughput and resource telemetry of ERI specialist agents."
+      subtitle="Tenant-scoped task and finding activity. Agent host CPU and memory are not measured."
     >
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {agents.map((a) => {
@@ -144,15 +145,21 @@ export const AgentManagement: React.FC = () => {
                 </div>
                 <div className="p-2.5 rounded bg-eri-surface border border-eri-border">
                   <div className="text-eri-muted">Avg Latency</div>
-                  <div className="text-[16px] font-bold mt-0.5">{a.avg_processing_ms} ms</div>
+                  <div className="text-[16px] font-bold mt-0.5">
+                    {a.avg_processing_ms === null ? "—" : `${a.avg_processing_ms} ms`}
+                  </div>
                 </div>
                 <div className="p-2.5 rounded bg-eri-surface border border-eri-border">
                   <div className="text-eri-muted">CPU Usage</div>
-                  <div className="font-mono text-[13px] font-semibold mt-0.5">{a.cpu_pct ?? 0}%</div>
+                  <div className="font-mono text-[13px] font-semibold mt-0.5">
+                    {a.cpu_pct == null ? "Not measured" : `${a.cpu_pct}%`}
+                  </div>
                 </div>
                 <div className="p-2.5 rounded bg-eri-surface border border-eri-border">
                   <div className="text-eri-muted">Memory</div>
-                  <div className="font-mono text-[13px] font-semibold mt-0.5">{a.mem_mb ?? 0} MB</div>
+                  <div className="font-mono text-[13px] font-semibold mt-0.5">
+                    {a.mem_mb == null ? "Not measured" : `${a.mem_mb} MB`}
+                  </div>
                 </div>
                 <div className="p-2.5 rounded bg-eri-surface border border-eri-border">
                   <div className="text-eri-muted">Findings</div>
@@ -163,7 +170,7 @@ export const AgentManagement: React.FC = () => {
               </div>
 
               <div className="text-[12px] text-eri-secondary">
-                Last heartbeat: {formatUtcTimestamp(a.last_heartbeat)}
+                Last task: {a.last_heartbeat ? formatUtcTimestamp(a.last_heartbeat) : "No task has run"}
               </div>
             </Card>
           );

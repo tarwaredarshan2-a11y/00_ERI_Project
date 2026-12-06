@@ -48,6 +48,7 @@ class SecurityEvent(BaseModel):
     event_type: str  # email | file | network | endpoint_log | auth | threat_intel
     source_id: str = "SRC-MANUAL"
     source_type: str = "manual_submission"
+    data_origin: str = "MANUAL"
     timestamp: datetime = Field(default_factory=utc_now)
     is_synthetic: bool = False
     payload: dict[str, Any] = Field(default_factory=dict)

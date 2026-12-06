@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 import smtplib
 import uuid
@@ -14,9 +15,22 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.security import create_access_token, get_current_user, hash_password, verify_password
+from app.core.security import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    require_platform_owner,
+    verify_password,
+)
 from app.database.session import get_db
-from app.models.db_models import AccessRequest, AllowedEmailInvite, EmailOtpRecord, Organisation, User
+from app.models.db_models import (
+    AccessRequest,
+    AllowedEmailInvite,
+    AuditEventRecord,
+    EmailOtpRecord,
+    Organisation,
+    User,
+)
 from app.schemas.auth import (
     AccessDecisionRequest,
     AccessRequestCreate,
@@ -33,6 +47,7 @@ from app.schemas.auth import (
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
 
 
 def _hash_otp(otp: str) -> str:
@@ -40,9 +55,11 @@ def _hash_otp(otp: str) -> str:
 
 
 def _send_otp_email(recipient: str, otp_code: str) -> str:
-    """Send 6-digit OTP via configured SMTP, or return honest local_dev_preview mode if unconfigured."""
+    """Send verification mail or expose a local-only OTP preview."""
     if not (settings.smtp_host and settings.smtp_user and settings.smtp_password):
-        return "local_dev_preview"
+        if settings.app_env == "development":
+            return "local_dev_preview"
+        raise HTTPException(status_code=503, detail="SMTP is required to verify access requests.")
     msg = EmailMessage()
     msg["Subject"] = "ERI Workspace — Email Verification Code"
     msg["From"] = settings.smtp_from or settings.smtp_user
@@ -58,8 +75,66 @@ def _send_otp_email(recipient: str, otp_code: str) -> str:
             server.login(settings.smtp_user, settings.smtp_password)
             server.send_message(msg)
         return "smtp"
-    except Exception:
-        return "local_dev_preview"
+    except (OSError, smtplib.SMTPException) as exc:
+        logger.exception("Could not send access verification email")
+        if settings.app_env == "development":
+            return "local_dev_preview"
+        raise HTTPException(status_code=503, detail="Could not send verification email.") from exc
+
+
+def _send_owner_notification(recipient: str, request: AccessRequest) -> tuple[str, str]:
+    if not (settings.smtp_host and settings.smtp_user and settings.smtp_password):
+        return "not_configured", "SMTP is not configured."
+    msg = EmailMessage()
+    msg["Subject"] = "ERI — organisation workspace request"
+    msg["From"] = settings.smtp_from or settings.smtp_user
+    msg["To"] = recipient
+    msg.set_content(
+        f"A verified organisation workspace request was submitted.\n"
+        f"Request: {request.id}\n"
+        f"Organisation: {request.requested_org_name}\n"
+        f"Domain: {request.requested_org_domain}\n"
+        f"Applicant: {request.full_name} <{request.email}>\n"
+        f"Department: {request.department}\n"
+        f"Intended use: {request.intended_use}\n"
+        "Review it in the authenticated ERI Platform Owner dashboard."
+    )
+    try:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
+            server.starttls()
+            server.login(settings.smtp_user, settings.smtp_password)
+            server.send_message(msg)
+        return "sent", ""
+    except (OSError, smtplib.SMTPException) as exc:
+        logger.exception("Could not notify platform owner about request %s", request.id)
+        return "failed", str(exc)[:500]
+
+
+def _send_applicant_notification(request: AccessRequest) -> tuple[str, str]:
+    if not (settings.smtp_host and settings.smtp_user and settings.smtp_password):
+        return "not_configured", "SMTP is not configured."
+    approved = request.status == "approved"
+    subject = "ERI organisation request approved" if approved else "ERI organisation request rejected"
+    decision_text = (
+        f"Your request to create or join {request.requested_org_name or request.organisation_id} "
+        "was approved. You can now sign in."
+        if approved
+        else f"Your ERI access request was rejected. Reason: {request.review_reason or 'No reason provided.'}"
+    )
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = settings.smtp_from or settings.smtp_user
+    msg["To"] = request.email
+    msg.set_content(decision_text)
+    try:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
+            server.starttls()
+            server.login(settings.smtp_user, settings.smtp_password)
+            server.send_message(msg)
+        return "sent", ""
+    except (OSError, smtplib.SMTPException) as exc:
+        logger.exception("Could not notify applicant about request %s", request.id)
+        return "failed", str(exc)[:500]
 
 
 def _to_request_out(
@@ -76,9 +151,17 @@ def _to_request_out(
         organisation_id=r.organisation_id,
         requested_org_name=r.requested_org_name,
         requested_org_domain=r.requested_org_domain,
+        requested_org_description=r.requested_org_description,
+        intended_use=r.intended_use,
+        team_size=r.team_size,
         department=r.department,
         justification=r.justification,
         status=r.status,
+        owner_notification_status=r.owner_notification_status,
+        owner_notification_error=r.owner_notification_error,
+        applicant_notification_status=r.applicant_notification_status,
+        applicant_notification_error=r.applicant_notification_error,
+        review_reason=r.review_reason,
         email_verified=email_verified,
         delivery_mode=delivery_mode,
         dev_otp_preview=dev_otp_preview,
@@ -99,7 +182,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse
             .order_by(AccessRequest.created_at.desc())
             .first()
         )
-        if pending_req and pending_req.status == "pending":
+        if pending_req and pending_req.status in ("pending", "pending_approval"):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Your access request is pending administrator approval.",
@@ -147,7 +230,12 @@ def me(current_user: User = Depends(get_current_user)) -> UserOut:
 
 @router.get("/organisations", response_model=list[OrganisationPublicOut])
 def list_public_organisations(db: Session = Depends(get_db)) -> list[OrganisationPublicOut]:
-    orgs = db.query(Organisation).order_by(Organisation.name.asc()).all()
+    orgs = (
+        db.query(Organisation)
+        .filter(Organisation.id != "ORG-PLATFORM")
+        .order_by(Organisation.name.asc())
+        .all()
+    )
     return [OrganisationPublicOut(id=o.id, name=o.name, domain=o.domain) for o in orgs]
 
 
@@ -162,7 +250,10 @@ def request_access(payload: AccessRequestCreate, db: Session = Depends(get_db)) 
 
     existing_pending = (
         db.query(AccessRequest)
-        .filter(AccessRequest.email == payload.email, AccessRequest.status == "pending")
+        .filter(
+            AccessRequest.email == payload.email,
+            AccessRequest.status.in_(("pending", "pending_approval")),
+        )
         .first()
     )
     if existing_pending:
@@ -191,6 +282,9 @@ def request_access(payload: AccessRequestCreate, db: Session = Depends(get_db)) 
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Organisation domain is required when creating a new organisation.",
             )
+        domain = payload.requested_org_domain.strip().lower()
+        if db.query(Organisation).filter(Organisation.domain == domain).first():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Organisation domain is already registered.")
 
     req = AccessRequest(
         id=f"REQ-{uuid.uuid4().hex[:6].upper()}",
@@ -201,13 +295,16 @@ def request_access(payload: AccessRequestCreate, db: Session = Depends(get_db)) 
         organisation_id=payload.organisation_id if payload.request_type == "join_org" else None,
         requested_org_name=payload.requested_org_name.strip() if payload.requested_org_name else None,
         requested_org_domain=payload.requested_org_domain.strip().lower() if payload.requested_org_domain else None,
+        requested_org_description=payload.requested_org_description.strip(),
+        intended_use=payload.intended_use.strip(),
+        team_size=payload.team_size,
         department=payload.department.strip() or "Security Operations",
         justification=payload.justification.strip(),
-        status="pending",
+        status="pending_approval",
     )
-    db.add(req)
     otp_code = f"{secrets.randbelow(900000) + 100000}"
     delivery_mode = _send_otp_email(req.email, otp_code)
+    db.add(req)
     db.add(
         EmailOtpRecord(
             id=f"OTP-{uuid.uuid4().hex[:6].upper()}",
@@ -221,6 +318,12 @@ def request_access(payload: AccessRequestCreate, db: Session = Depends(get_db)) 
     )
     db.commit()
     db.refresh(req)
+    if req.request_type == "create_org" and settings.platform_owner_email:
+        req.owner_notification_status, req.owner_notification_error = _send_owner_notification(
+            settings.platform_owner_email, req
+        )
+        db.commit()
+        db.refresh(req)
     preview = otp_code if (delivery_mode == "local_dev_preview" and settings.app_env == "development") else None
     return _to_request_out(req, email_verified=False, delivery_mode=delivery_mode, dev_otp_preview=preview)
 
@@ -239,6 +342,10 @@ def verify_email_otp(payload: OtpVerifyRequest, db: Session = Depends(get_db)) -
     )
     if not otp_rec:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="OTP record not found")
+    if otp_rec.verified:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Verification code has already been used.")
+    if otp_rec.attempt_count >= 5:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Verification attempt limit reached.")
 
     now = datetime.now(timezone.utc)
     expires_at = otp_rec.expires_at if otp_rec.expires_at.tzinfo else otp_rec.expires_at.replace(tzinfo=timezone.utc)
@@ -246,13 +353,16 @@ def verify_email_otp(payload: OtpVerifyRequest, db: Session = Depends(get_db)) -
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification code expired")
 
     if not hmac.compare_digest(_hash_otp(payload.otp_code.strip()), otp_rec.otp_hash):
+        otp_rec.attempt_count += 1
+        db.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid verification code")
 
+    otp_rec.attempt_count += 1
     otp_rec.verified = True
     auto_approved = False
 
     # If email was pre-invited by an admin for that organisation, auto-activate!
-    if req.request_type == "join_org" and req.organisation_id and req.status == "pending":
+    if req.request_type == "join_org" and req.organisation_id and req.status in ("pending", "pending_approval"):
         invite = (
             db.query(AllowedEmailInvite)
             .filter(
@@ -298,19 +408,18 @@ def list_access_requests(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[AccessRequestOut]:
-    if current_user.role != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
-
     query = db.query(AccessRequest)
-    if current_user.organisation_id == "ORG-001":
+    if current_user.role == "platform_owner":
         rows = query.filter(
-            (AccessRequest.organisation_id == current_user.organisation_id)
-            | (AccessRequest.request_type == "create_org")
+            AccessRequest.request_type == "create_org"
+        ).order_by(AccessRequest.created_at.desc()).all()
+    elif current_user.role == "admin":
+        rows = query.filter(
+            AccessRequest.request_type == "join_org",
+            AccessRequest.organisation_id == current_user.organisation_id,
         ).order_by(AccessRequest.created_at.desc()).all()
     else:
-        rows = query.filter(
-            AccessRequest.organisation_id == current_user.organisation_id
-        ).order_by(AccessRequest.created_at.desc()).all()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrator role required")
 
     out: list[AccessRequestOut] = []
     for r in rows:
@@ -337,26 +446,40 @@ def decide_access_request(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> AccessRequestOut:
-    if current_user.role != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
+    if current_user.role not in ("admin", "platform_owner"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrator role required")
 
     req = db.query(AccessRequest).filter(AccessRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Access request not found")
 
-    if req.request_type == "join_org" and req.organisation_id != current_user.organisation_id:
+    if req.request_type == "join_org" and (
+        current_user.role != "admin" or req.organisation_id != current_user.organisation_id
+    ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot review another organisation's request")
-    if req.request_type == "create_org" and current_user.organisation_id != "ORG-001":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only platform admin can approve new organisations")
-    if req.status != "pending":
+    if req.request_type == "create_org" and current_user.role != "platform_owner":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the platform owner can approve new organisations")
+    if req.status not in ("pending", "pending_approval"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Request already {req.status}")
+    otp = (
+        db.query(EmailOtpRecord)
+        .filter(EmailOtpRecord.request_id == req.id)
+        .order_by(EmailOtpRecord.created_at.desc())
+        .first()
+    )
+    if not otp or not otp.verified:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Applicant email must be verified before approval.")
+    if payload.decision == "reject" and not payload.reason.strip():
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A rejection reason is required.")
 
     now = datetime.now(timezone.utc)
     if payload.decision == "approve":
         target_org_id = req.organisation_id
         user_role = payload.role
         if req.request_type == "create_org":
-            target_org_id = f"ORG-{uuid.uuid4().hex[:5].upper()}"
+            if db.query(Organisation).filter(Organisation.domain == req.requested_org_domain).first():
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Organisation domain is already registered.")
+            target_org_id = f"ORG-{uuid.uuid4().hex[:12].upper()}"
             db.add(
                 Organisation(
                     id=target_org_id,
@@ -369,6 +492,7 @@ def decide_access_request(
                             "max_upload_size_mb": 25,
                             "llm_enabled": False,
                             "notify_critical_email": True,
+                            "description": req.requested_org_description,
                         }
                     ),
                 )
@@ -381,7 +505,7 @@ def decide_access_request(
                 full_name=req.full_name,
                 password_hash=req.password_hash,
                 role=user_role,
-                organisation_id=target_org_id or "ORG-001",
+                organisation_id=target_org_id or req.organisation_id,
                 is_active=True,
             )
         )
@@ -392,6 +516,33 @@ def decide_access_request(
 
     req.reviewed_by = current_user.email
     req.reviewed_at = now
+    req.review_reason = payload.reason.strip()
+    audit_detail = (
+        f"Access request {req.id} {req.status}; applicant={req.email}; organisation={req.organisation_id or req.requested_org_name}; "
+        f"reason={req.review_reason or 'approved'}"
+    )
+    db.add(
+        AuditEventRecord(
+            audit_id=f"AUD-{uuid.uuid4().hex[:12].upper()}",
+            organisation_id=current_user.organisation_id,
+            actor=current_user.email,
+            event_type=f"access_request_{req.status}",
+            details=audit_detail,
+        )
+    )
+    if req.organisation_id and req.organisation_id != current_user.organisation_id:
+        db.add(
+            AuditEventRecord(
+                audit_id=f"AUD-{uuid.uuid4().hex[:12].upper()}",
+                organisation_id=req.organisation_id,
+                actor=current_user.email,
+                event_type=f"access_request_{req.status}",
+                details=audit_detail,
+            )
+        )
+    db.commit()
+    db.refresh(req)
+    req.applicant_notification_status, req.applicant_notification_error = _send_applicant_notification(req)
     db.commit()
     db.refresh(req)
     otp = (
@@ -427,6 +578,30 @@ def list_invites(
             created_at=i.created_at,
         )
         for i in rows
+    ]
+
+
+@router.get("/platform/audit-logs")
+def list_platform_audit_logs(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_platform_owner),
+) -> list[dict[str, object]]:
+    rows = (
+        db.query(AuditEventRecord)
+        .filter(AuditEventRecord.organisation_id == current_user.organisation_id)
+        .order_by(AuditEventRecord.timestamp.desc())
+        .limit(100)
+        .all()
+    )
+    return [
+        {
+            "audit_id": row.audit_id,
+            "actor": row.actor,
+            "event_type": row.event_type,
+            "details": row.details,
+            "timestamp": row.timestamp,
+        }
+        for row in rows
     ]
 
 
@@ -525,3 +700,21 @@ def update_user_access(
         role=target.role,
         organisation_id=target.organisation_id,
     )
+
+
+@router.get("/platform/organisations")
+def list_platform_organisations(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_platform_owner),
+) -> list[dict[str, object]]:
+    organisations = db.query(Organisation).filter(Organisation.id != current_user.organisation_id).order_by(Organisation.name).all()
+    return [
+        {
+            "id": org.id,
+            "name": org.name,
+            "domain": org.domain,
+            "member_count": db.query(User).filter(User.organisation_id == org.id).count(),
+            "created_at": org.created_at,
+        }
+        for org in organisations
+    ]

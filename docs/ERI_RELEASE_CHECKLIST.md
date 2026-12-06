@@ -1,11 +1,35 @@
-# ERI Release Candidate Checklist
+# ERI Release and Demonstration Checklist
 
-- [x] **Feature Preservation:** All 4 specialist agents, Coordinator, Auth/RBAC, Collectors, APIs, DB models, and 17 UI routes preserved.
-- [x] **Live-First Default Mode:** `ERI_OPERATING_MODE=live`, `ERI_SEED_DEMO_DATA=false` (`0` fake incidents on startup).
-- [x] **Restart Idempotency Fix:** `email_agent/analyzer.py` now sets `hash_ref = sha256(raw_eml)` so `.eml` files in `ERI-Monitored/` are not re-investigated across server restarts.
-- [x] **Non-Blocking Background Collector:** `main.py` runs `run_all_collectors` via `asyncio.to_thread`.
-- [x] **Dynamic Multi-Agent Coordination:** `InvestigationSupervisor` coordinates Email, File, Network, and Log agents with `TaskValidator` guardrails, `TaskDispatcher` timeouts/retries, and `CompletionEngine`.
-- [x] **UI Polish:** Command Center palette (`#0B1120` / `#0F172A` / `#151F32` / `#38BDF8`) + combined `/agent-network` (4-stage pipeline, Situation Graph, Radar, Swimlane Timeline).
-- [x] **Backend Tests:** `31/31` passing across 6 pytest suites.
-- [x] **Frontend Build:** `tsc -b && vite build` passing (`0` errors).
-- [x] **Release Status:** **READY FOR CONTROLLED DEMONSTRATION** (and local/academic pilot with documented external/OS prerequisites).
+Use this checklist for a controlled academic demonstration. It is not production certification.
+
+## Before running
+
+- [ ] Copy `.env.example` to `.env`; configure a unique `SECRET_KEY`.
+- [ ] Set `PLATFORM_OWNER_EMAIL` and a strong `PLATFORM_OWNER_PASSWORD`; do not use or publish default credentials.
+- [ ] Set `ERI_LOCAL_DATA_ORGANISATION_ID` to an organization that exists, or leave automatic local ingestion unassigned.
+- [ ] Review `ERI_SEED_DEMO_DATA`; enable it only when intentionally demonstrating recorded scenarios.
+- [ ] Decide which authorized source(s) to demonstrate and confirm credentials, permissions, and health.
+- [ ] Keep test messages and files benign and under your control; do not use live malware.
+
+## Verification
+
+- [ ] Backend compiles and each backend test module passes in its own process (test modules use different SQLite files).
+- [ ] Frontend production build succeeds.
+- [ ] Authenticate as the intended role; verify unauthenticated and unauthorized requests are rejected.
+- [ ] Confirm a live source has a recent heartbeat and persisted evidence before calling it automatic.
+- [ ] Submit a safe sample, follow the finding through the Coordinator/investigation/evidence views, and confirm provenance.
+- [ ] Restart the application and verify persisted state remains available.
+- [ ] Confirm error/permission states are visible; do not describe empty telemetry as “clean.”
+
+## Production gate — not yet established
+
+- [ ] Complete role/access-control and security review.
+- [ ] Validate upload-size enforcement, throttling, secret rotation, HTTPS, and deployment settings.
+- [ ] Configure and test each real external integration with approved credentials.
+- [ ] Test database backup/restore, retention, concurrency, and incident recovery.
+- [ ] Implement and validate any required live response adapters, with approvals and rollback.
+- [ ] Obtain operational, privacy, and legal approval for monitoring scope.
+
+## Current status
+
+The project is suitable for a supervised demonstration when configured and verified locally. Do not label it production-ready based only on a passing build or unit tests.

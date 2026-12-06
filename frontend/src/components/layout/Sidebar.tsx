@@ -2,6 +2,7 @@ import React from "react";
 import { NavLink } from "react-router-dom";
 import {
   BarChart3,
+  Building,
   ChevronLeft,
   ChevronRight,
   Cpu,
@@ -17,6 +18,7 @@ import {
   Terminal,
   Users,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -24,9 +26,14 @@ interface SidebarProps {
   openIncidentsCount?: number;
   mobileOpen?: boolean;
   onMobileClose?: () => void;
+  isPlatformOwner?: boolean;
 }
 
-const NAV_GROUPS = [
+const NAV_GROUPS: {
+  label: string;
+  platformOnly?: boolean;
+  items: { to: string; label: string; icon: LucideIcon; color?: string; showBadge?: boolean }[];
+}[] = [
   {
     label: "OVERVIEW",
     items: [
@@ -61,6 +68,11 @@ const NAV_GROUPS = [
       { to: "/settings", label: "Settings", icon: Settings },
     ],
   },
+  {
+    label: "PLATFORM",
+    platformOnly: true,
+    items: [{ to: "/platform-owner", label: "Owner Console", icon: Building }],
+  },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -69,6 +81,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   openIncidentsCount = 0,
   mobileOpen = false,
   onMobileClose,
+  isPlatformOwner = false,
 }) => {
   return (
     <>
@@ -109,7 +122,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-          {NAV_GROUPS.map((group) => (
+          {NAV_GROUPS.filter((group) => !group.platformOnly || isPlatformOwner).map((group) => (
             <div key={group.label}>
               {!collapsed && (
                 <div className="px-2.5 mb-1.5 text-[11px] font-semibold tracking-wider text-eri-muted uppercase">
@@ -139,12 +152,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <Icon
                               className="w-4 h-4 shrink-0"
                               style={{
-                                color: isActive ? "#FFFFFF" : (item as { color?: string }).color,
+                                color: isActive ? "#FFFFFF" : item.color,
                               }}
                             />
                             {!collapsed && <span className="truncate">{item.label}</span>}
                           </span>
-                          {!collapsed && (item as { showBadge?: boolean }).showBadge && openIncidentsCount > 0 && (
+                          {!collapsed && item.showBadge && openIncidentsCount > 0 && (
                             <span
                               className={`px-1.5 py-0.5 text-[11px] font-semibold rounded ${
                                 isActive

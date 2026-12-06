@@ -1,32 +1,33 @@
-# ERI Final Demonstration Runbook
+# ERI Controlled Demonstration Runbook
 
-## 1. Clean Reset & Startup (60 Seconds)
-1. *(Optional clean Live Mode reset — never deletes source code)*:
-   ```powershell
-   Remove-Item -ErrorAction SilentlyContinue backend\eri.db
-   ```
-2. Start Backend + Frontend:
-   ```powershell
-   .\start_eri.ps1
-   ```
-3. Open `http://localhost:5173` and sign in as `admin@eri-sec.local` / `ERI-Admin-2026!`.
+This runbook uses a local, authorized workspace and safe sample inputs. No default credentials are provided.
 
-## 2. Step-by-Step Verified Demo Sequence
+## Preparation
 
-| Step | Route | Action | Expected Output |
-| :--- | :--- | :--- | :--- |
-| 1 | `/login` | Sign in with `admin@eri-sec.local` | Authenticated redirect to `/` (`Dashboard`). |
-| 2 | `/` | Inspect KPIs & **Live Event Stream** | `System status: Monitoring`, `LIVE DATA` badge, `0` fake incidents on fresh Live DB. |
-| 3 | `/integrations` | Inspect **Live Data Source Health** | Honest status for Drop-Folder, `netstat`/DNS, Windows Event Log, and IMAP (`not_configured` if `.env` unset). |
-| 4 | `/agents/email` | Click **Analyse Email** (or upload `.eml`) | 4-module score, `QUARANTINE` verdict, auto File attachment scan. |
-| 5 | `/agents/file` | Upload a `.pdf` or `.txt` → **Inspect File** | UUID quarantine, SHA-256, magic-byte check, YARA-style rules. |
-| 6 | `/agents/network` | Click **Analyse Network Events** | 7-step investigation trace + MITRE ATT&CK tags + triggers Log check. |
-| 7 | `/agents/log` | Click **Analyse Log Events** | Sigma process-lineage detection (`winword.exe -> powershell.exe`). |
-| 8 | *(Live Auto)* | Drop a `.eml` with attachment into `backend/ERI-Monitored/` | Within `30s`, background collector detects it automatically and creates an Investigation + Incident. |
-| 9 | `/agent-network` | Select the Investigation | 4-Stage Pipeline Cards + Cyber Situation Graph (solid observed vs. dashed inferred) + 5-Axis Radar + Swimlane Timeline. |
-| 10 | `/investigations` | Inspect Tasks & Proposals | Shows `approved`, `deduplicated`, `skipped_invalid`, `skipped_limit` decisions and Completion checks. |
-| 11 | `/incidents` | Open generated Incident | Transparent Risk breakdown, Observed vs. Inferred explanations, **Response Approval** (RBAC + dry-run), and 13-section Report export. |
-| 12 | `/correlations` | Open **Correlation Explorer** | Org-isolated interactive entity graph. |
+1. Follow [Zero-to-Run](ERI_ZERO_TO_RUN_GUIDE.md).
+2. Set up the platform owner. For a single-workspace demo, assign local collection to `ORG-PLATFORM`; otherwise create/approve an organization and use its ID.
+3. Start backend and frontend. Verify `/health` and the source-health page.
+4. Confirm the monitored directory and `AUTO_COLLECTOR_INTERVAL_SECONDS`. Keep IMAP/Gmail disconnected unless you have an authorized test mailbox.
+5. Prepare a harmless `.eml` or `.txt` under your control. If using a message, include a small benign text attachment. Never use live malware or real private mail.
 
-## 3. Fallback (If Needed)
-- Click **Load Scenario Replay (Demo)** on `/` (`POST /api/replay/load`) to load recorded `INC-2026-001..003` without affecting live collection.
+## Presentation sequence
+
+| Step | Page/action | What to explain |
+| --- | --- | --- |
+| 1 | Dashboard | Show current workspace and persisted counts. Empty results mean no event was found in the configured data, not that the whole device is safe. |
+| 2 | Data Sources | Point out which sources are configured, their last heartbeat, and any missing credentials/permissions. |
+| 3 | Email Agent | Show the email analysis form; explain that manual input is optional when a configured folder/mailbox collector supplies an `.eml`. |
+| 4 | File Agent | Explain static inspection and quarantine storage; files are not executed, and there is no dynamic sandbox by default. |
+| 5 | Network and Log Agents | Show that each analyzes metadata/events it receives; neither independently scans the whole network/device. |
+| 6 | Automatic folder pickup | Place the safe sample in the configured monitored folder, not the web upload form. Wait one or more collection intervals and refresh the evidence/investigation view. |
+| 7 | Investigation | Follow the recorded tasks, agent handoffs, findings, provenance, and any skipped/failed follow-up. Do not promise every sample will trigger all four agents. |
+| 8 | Incident and response | Explain correlation and risk as triage signals. Show response proposals/dry-run only; no real isolation/blocking occurs. |
+| 9 | Limitations | State the exact configured sources and local permissions. Use recorded replay only if labeled as recorded/demo data. |
+
+## Presentation script
+
+> “ERI is a local-first investigation prototype. It accepts information from specific configured sources, sends it to specialist Email, File, Network, or Log analyzers, and records the Coordinator’s tasks and evidence. I will demonstrate a safe message arriving in a monitored folder without using the website upload button. This proves automatic pickup for this configured folder only; it does not mean ERI scans every file or the entire laptop. Any missing source or permission is shown as a limitation, and response actions are demonstrations rather than live containment.”
+
+## Fallback
+
+If the live source is not configured or does not produce an event, do not claim it worked. Show the source-health error and, if useful, load an explicitly labeled recorded scenario through the replay feature. Keep live and replay evidence separate in narration.

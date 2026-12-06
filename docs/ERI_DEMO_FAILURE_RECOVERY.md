@@ -1,44 +1,29 @@
-# ERI — Demo Timing Plans & Failure Recovery Guide
+# ERI Demo Timing and Failure Recovery
 
----
+Use the [Zero-to-Run Guide](ERI_ZERO_TO_RUN_GUIDE.md) and [Demo Runbook](ERI_DEMO_RUNBOOK.md). Do not use hardcoded credentials or delete the database to recover from a demo problem.
 
-## PART A — Three Demonstration Timing Versions
+## 5-minute demonstration
 
-### 1. 5-Minute Quick Demonstration
-1. **0:00–0:45 (`/login` → `/`):** Sign in (`admin@eri-sec.local`), show `LIVE DATA`, `4/4` agents, `1` real host, `0` fake incidents.
-2. **0:45–2:00 (Live `.eml` Drop):** Drop `sample_phish.eml` (with PDF attachment + external URL) into `backend/ERI-Monitored/`. Explain automatic 30s background detection while showing `/integrations` (`Live Data Source Health`).
-3. **2:00–3:30 (`/agent-network` & `/investigations`):** Open the auto-created Investigation in **Agent Network** — show the 4-stage pipeline, solid/dashed graph edges, 5-axis Radar, and Swimlane Timeline.
-4. **3:30–4:30 (`/incidents/:id`):** Open the generated Incident — show Risk breakdown, `observed` vs. `inferred` links, RBAC dry-run approval, and 13-section Report export.
-5. **4:30–5:00:** Summarize honest limitations and conclusion.
+1. Show login and dashboard (45 seconds).
+2. Show source-health page and explain configured versus unavailable sources (45 seconds).
+3. Show the four specialists (90 seconds).
+4. Place a safe sample in the configured folder and wait for one or more intervals (60 seconds).
+5. Follow the result into the investigation and explain the response proposal/limitations (60 seconds).
 
-### 2. 10–12 Minute Standard Academic Demonstration
-- **0:00–1:30:** `/` Dashboard + problem statement (siloed alerts vs. ERI).
-- **1:30–3:30:** Quick tour of the 4 specialist agents (`/agents/email`, `/agents/file`, `/agents/network`, `/agents/log`).
-- **3:30–5:00:** `/integrations` & `/agents/manage` (live collectors, non-blocking loop, honest health).
-- **5:00–8:00:** Drop `.eml` into `ERI-Monitored/` → show automatic pickup → inspect `/agent-network` (Pipeline + Situation Graph + Radar + Timeline) and `/investigations` (Proposals, Validation, Completion).
-- **8:00–10:30:** `/correlations` + `/incidents/:id` (Risk formula, RBAC dry-run approval, 13-section export).
-- **10:30–11:30:** Limitations, future scope, and `31/31` pytest verification.
+## 10-minute demonstration
 
-### 3. 20-Minute Detailed Technical Demonstration
-- Includes everything in the 10–12 minute plan **plus**:
-  - Live `pytest` run (`31/31 passed`) in VS Code terminal.
-  - Code walkthrough of `supervisor.py`, `task_validator.py`, `correlation.py`, and `risk.py`.
-  - Showing `POST /api/investigations` + `POST /api/investigations/{id}/events` (late-event reassessment) + RBAC `403` vs `200` on `/api/responses`.
-  - Explaining `backend/collector/eri_collector.py` offline buffering and SQLite schema (`19` tables, `migrations.py`).
+Add a short explanation of Coordinator task handoffs, persisted evidence, correlation, risk, and provenance. Do not claim that every event automatically invokes every agent.
 
----
+## Recovery table
 
-## PART B — Failure Recovery & Backup Plan
-
-| Problem During Demo | Exact Recovery Action |
-| :--- | :--- |
-| **Backend fails to start** | Check port `8000`: `Get-NetTCPConnection -LocalPort 8000`. Activate venv (`backend\.venv\Scripts\Activate.ps1`) and run `uvicorn app.main:app --port 8000`. |
-| **Frontend fails to start** | Run `npm --prefix frontend install`, then `npm --prefix frontend run dev`. Verify backend is on `127.0.0.1:8000`. |
-| **Database error / locked** | Stop backend (`Ctrl+C`), run `Remove-Item -ErrorAction SilentlyContinue backend\eri.db`, restart backend (auto-migrates & seeds cleanly). |
-| **Login fails** | Verify `admin@eri-sec.local` / `ERI-Admin-2026!`. Check backend terminal for errors. |
-| **Background collector hasn't run yet** | Wait up to `30s`, or go to `/agents/manage` and click **Run All Live Collectors Now** (`POST /api/agents/collectors/run-all`). |
-| **`.eml` file not detected** | Ensure it is in `backend\ERI-Monitored\` (not `frontend\`), non-empty, not `.tmp`, and not a duplicate SHA-256 of an already-scanned file. |
-| **An agent fails or times out** | Show the `failed` / `timeout` status in `/investigations` — explain this proves ERI's fault-tolerance (failures are visible, never hidden). |
-| **Incident not generated** | Confirm the test `.eml`/file had `medium`+ risk indicators (e.g., `spf=fail`, urgent text, external URL, or PDF `/JavaScript`). Benign inputs intentionally do not create incidents. |
-| **Network/IMAP unavailable or internet off** | Show `/integrations` (`not_configured` / offline), explain ERI works 100% offline with local collectors and `SIMULATED_BAD_IPS` watchlist. |
-| **Running out of time / live fallback** | On `/` (**Dashboard**), click **Load Scenario Replay (Demo)** (`POST /api/replay/load`). **Explicitly state to the evaluator:** *"This is our pre-recorded Scenario Replay dataset (`RECORDED_DATA`) loaded for demonstration timing—never mixed with live telemetry."* |
+| Problem | Safe action |
+| --- | --- |
+| Backend fails to start | Read the terminal error, confirm `.env` and backend virtual environment, and verify whether port 8000 is already in use. |
+| Frontend fails to start | Run `npm install` in `frontend`, then `npm run dev`. |
+| Login fails | Confirm the owner values in `.env`, restart the backend after configuration changes, and use the exact email/password you set. |
+| No automatic file event | Confirm the monitored path, organization ID, backend collector status, file stability/size, and collection interval. Inspect backend logs. |
+| Gmail/IMAP is unavailable | Show the unconfigured or error state. Do not substitute claims of live mailbox scanning. |
+| Windows event access is limited | Show the permission/error status. Do not describe empty logs as a clean endpoint. |
+| No investigation appears | Explain the source-specific risk gate, verify the evidence record, and use a labeled replay fallback only if appropriate. |
+| Backend or database error | Stop the demo and preserve the database. Back up files before any repair; never delete `eri.db` without explicit approval and a confirmed backup. |
+| Live demo cannot proceed | Switch to a clearly labeled recorded scenario and state that it is not live telemetry. |

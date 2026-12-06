@@ -82,6 +82,7 @@ class InvestigationStateManager:
             source_id=event.source_id,
             source_type=event.source_type,
             is_synthetic=event.is_synthetic,
+            data_origin=event.data_origin,
             payload_json=json.dumps(_json_safe(event.payload)),
             indicators_json=json.dumps([i.model_dump() for i in event.indicators]),
             metadata_json=json.dumps(_json_safe(event.metadata)),

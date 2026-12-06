@@ -19,18 +19,23 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 from app.collectors.local_collectors import (  # noqa: E402
     MONITORED_DIR,
+    _filter_persisted_collector_events,
+    _remember_collector_events,
     collect_host_network_snapshot,
     collect_windows_security_logs,
     scan_inbox_directory,
 )
 from app.database.migrations import run_migrations  # noqa: E402
 from app.database.seed import seed_database, seed_replay_scenario_data  # noqa: E402
+from app.api.routes.agents import EndpointTelemetryBatch, collector_ingest_batch  # noqa: E402
 from app.models.db_models import (  # noqa: E402
     CollectorHealthRecord,
+    CollectorEventRecord,
     EndpointDeviceRecord,
     EvidenceRecord,
     IncidentRecord,
     NetworkInterfaceRecord,
+    Organisation,
 )
 
 
@@ -44,6 +49,9 @@ def live_db():
     run_migrations(local_engine)
     session = LocalSession()
     seed_database(session, include_replay_data=False)
+    if not session.query(Organisation).filter(Organisation.id == "ORG-001").first():
+        session.add(Organisation(id="ORG-001", name="Live Test Workspace", domain="live-test.invalid"))
+        session.commit()
     try:
         yield session
     finally:
@@ -56,9 +64,7 @@ def live_db():
 def test_live_mode_starts_with_zero_fake_incidents_and_real_host_only(live_db) -> None:
     assert live_db.query(IncidentRecord).count() == 0
     assert live_db.query(EvidenceRecord).count() == 0
-    devices = live_db.query(EndpointDeviceRecord).all()
-    assert len(devices) == 1
-    assert devices[0].id.startswith("DEV-")
+    assert live_db.query(EndpointDeviceRecord).count() == 0
 
 
 def test_live_file_drop_in_monitored_dir_is_detected_and_persists_health(live_db) -> None:
@@ -69,7 +75,7 @@ def test_live_file_drop_in_monitored_dir_is_detected_and_persists_health(live_db
         assert res["processed_count"] >= 1
         health = (
             live_db.query(CollectorHealthRecord)
-            .filter(CollectorHealthRecord.collector_id == "folder_watcher")
+            .filter(CollectorHealthRecord.collector_id == "ORG-001:folder_watcher")
             .first()
         )
         assert health is not None
@@ -90,6 +96,75 @@ def test_live_host_network_and_windows_collectors_run_and_record_health(live_db)
 
     health_rows = live_db.query(CollectorHealthRecord).all()
     assert len(health_rows) >= 2
+
+
+def test_collector_event_deduplication_survives_repeated_batches(live_db) -> None:
+    event = {
+        "record_id": "742",
+        "channel": "Security",
+        "event_type": "win_event_4625",
+        "message": "failed sign-in",
+    }
+    selected, keys = _filter_persisted_collector_events(
+        live_db,
+        "ORG-001",
+        "host-1",
+        "endpoint_log:1.0.0",
+        [event, event],
+    )
+    assert selected == [event]
+    assert len(keys) == 1
+
+    _remember_collector_events(
+        live_db,
+        "ORG-001",
+        "host-1",
+        "endpoint_log:1.0.0",
+        selected,
+        keys,
+    )
+    repeated, repeated_keys = _filter_persisted_collector_events(
+        live_db,
+        "ORG-001",
+        "host-1",
+        "endpoint_log:1.0.0",
+        [event],
+    )
+    assert repeated == []
+    assert repeated_keys == []
+    assert live_db.query(CollectorEventRecord).count() == 1
+
+
+def test_endpoint_ingestion_reports_duplicate_batches_and_permission_state(live_db) -> None:
+    payload = EndpointTelemetryBatch(
+        device_id="endpoint-test",
+        hostname="endpoint-test",
+        permission_status="limited_non_admin",
+        collection_errors=["Security log access denied"],
+        log_events=[
+            {
+                "record_id": "991",
+                "channel": "Security",
+                "event_type": "win_event_4625",
+                "message": "failed sign-in",
+            }
+        ],
+    )
+    first = collector_ingest_batch(payload, db=live_db, organisation_id="ORG-001")
+    second = collector_ingest_batch(payload, db=live_db, organisation_id="ORG-001")
+
+    assert len(first["findings_created"]) == 1
+    assert second["findings_created"] == []
+    assert second["events_skipped_duplicates"] == 1
+    assert second["permission_status"] == "limited_non_admin"
+    health = (
+        live_db.query(CollectorHealthRecord)
+        .filter(CollectorHealthRecord.collector_id == "ORG-001:endpoint_agent")
+        .first()
+    )
+    assert health is not None
+    assert health.health_state == "permission_limited"
+    assert health.last_error == "Security log access denied"
 
 
 def test_explicit_scenario_replay_loads_on_demand(live_db) -> None:

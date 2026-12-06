@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.session import Base
@@ -109,7 +109,7 @@ class EvidenceRecord(Base):
     investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     task_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     analysis_status: Mapped[str] = mapped_column(String(32), default="completed")
-    data_origin: Mapped[str] = mapped_column(String(32), default="LIVE_DATA")
+    data_origin: Mapped[str] = mapped_column(String(32), default="RECORDED")
     schema_version: Mapped[str] = mapped_column(String(16), default="1.0")
 
 
@@ -136,6 +136,7 @@ class IntegrationRecord(Base):
     last_sync: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     permissions_json: Mapped[str] = mapped_column(Text, default="[]")
     config_json: Mapped[str] = mapped_column(Text, default="{}")
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
 
 
 class AccessRequest(Base):
@@ -149,10 +150,18 @@ class AccessRequest(Base):
     organisation_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     requested_org_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     requested_org_domain: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    requested_org_description: Mapped[str] = mapped_column(Text, default="")
+    intended_use: Mapped[str] = mapped_column(Text, default="")
+    team_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
     department: Mapped[str] = mapped_column(String(80), default="Security Operations")
     justification: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(24), default="pending")
     reviewed_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    owner_notification_status: Mapped[str] = mapped_column(String(24), default="not_configured")
+    owner_notification_error: Mapped[str] = mapped_column(Text, default="")
+    applicant_notification_status: Mapped[str] = mapped_column(String(24), default="not_sent")
+    applicant_notification_error: Mapped[str] = mapped_column(Text, default="")
+    review_reason: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -182,6 +191,7 @@ class EmailOtpRecord(Base):
     email: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
     otp_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
     delivery_mode: Mapped[str] = mapped_column(String(32), default="local_dev_preview")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
@@ -231,6 +241,7 @@ class SecurityEventRecord(Base):
     source_id: Mapped[str] = mapped_column(String(64), default="SRC-MANUAL")
     source_type: Mapped[str] = mapped_column(String(48), default="manual_submission")
     is_synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
+    data_origin: Mapped[str] = mapped_column(String(24), default="RECORDED")
     payload_json: Mapped[str] = mapped_column(Text, default="{}")
     indicators_json: Mapped[str] = mapped_column(Text, default="[]")
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
@@ -388,6 +399,7 @@ class CollectorHealthRecord(Base):
     __tablename__ = "collector_health"
 
     collector_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     configured: Mapped[bool] = mapped_column(Boolean, default=True)
     authenticated: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -399,3 +411,64 @@ class CollectorHealthRecord(Base):
     last_error: Mapped[str] = mapped_column(Text, default="")
     events_collected_total: Mapped[int] = mapped_column(Integer, default=0)
     capabilities_json: Mapped[str] = mapped_column(Text, default="[]")
+
+
+class CollectorEventRecord(Base):
+    __tablename__ = "collector_events"
+
+    event_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    device_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    source_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), default="")
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class GmailOAuthStateRecord(Base):
+    __tablename__ = "gmail_oauth_states"
+
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
+    organisation_id: Mapped[str] = mapped_column(String(32), ForeignKey("organisations.id"), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class GmailAccountRecord(Base):
+    __tablename__ = "gmail_accounts"
+
+    account_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), ForeignKey("organisations.id"), nullable=False, index=True)
+    owner_user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
+    email: Mapped[str] = mapped_column(String(160), nullable=False)
+    access_token_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    refresh_token_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    token_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    history_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    scopes_json: Mapped[str] = mapped_column(Text, default="[]")
+    status: Mapped[str] = mapped_column(String(32), default="connected")
+    last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_message_id: Mapped[str] = mapped_column(String(128), default="")
+    messages_processed_total: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class GmailMessageRecord(Base):
+    __tablename__ = "gmail_messages"
+    __table_args__ = (
+        UniqueConstraint("account_id", "provider_message_id", name="uq_gmail_message_per_account"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(32), ForeignKey("gmail_accounts.account_id"), nullable=False, index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), ForeignKey("organisations.id"), nullable=False, index=True)
+    provider_message_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(24), default="received")
+    finding_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    error_message: Mapped[str] = mapped_column(Text, default="")
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

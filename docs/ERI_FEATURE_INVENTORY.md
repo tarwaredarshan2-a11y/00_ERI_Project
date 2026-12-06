@@ -1,12 +1,36 @@
-# ERI Complete Feature Inventory (Release Candidate)
+# ERI Feature Inventory
 
-| Category | Feature / Module | Status | Notes |
+This inventory describes the current implementation and its operating boundaries. “Implemented” means a code path exists; it does not claim that every optional external integration is configured or runtime-verified. See [Known Limitations](ERI_KNOWN_LIMITATIONS.md) before deployment.
+
+| Area | Current status | What is present | Important boundary |
 | --- | --- | --- | --- |
-| **Auth & Access** | Login, JWT (HS256), PBKDF2, Org Isolation, RBAC (`require_roles`), Email OTP, Admin Invites, Access Requests | `VERIFIED` | Verified in `test_core_logic.py` & live HTTP probe (`401`/`403`/`200`). |
-| **Specialist Agents** | Email Agent (4-module + `.eml` SHA-256), File Agent (quarantine, SHA-256, magic bytes, YARA regex, ZIP), Network Agent (7-step loop, 9 tools, MITRE), Log Agent (Sigma lineage, auth sequence, USB-to-File) | `VERIFIED` | `31/31` backend tests pass; IP reputation uses `SIMULATED_BAD_IPS` watchlist. |
-| **Orchestration** | `InvestigationSupervisor`, `TaskValidator` (dedup, cycle, depth, limits), `TaskDispatcher` (timeout, retry, failure/invalid-response tracking), `CompletionEngine` (`INSUFFICIENT_DATA` / `REOPENED`), Late-event reassessment, Cancellation | `VERIFIED` | Verified with 3+ collaborating agents in live background probe and tests. |
-| **Correlation & Risk** | 24h entity correlation, `EvidenceLinkRecord` (`observed` vs `inferred`), duplicate/conflict detection, duplicate-suppressed deterministic Risk Engine | `VERIFIED` | Verified in `test_core_logic.py`, `test_soc_orchestration.py`, and live probe. |
-| **Response & Reports** | RBAC-gated `ResponseAction`, dry-run default execution, verification & incident reopen on failure, 13-section JSON/Markdown report | `VERIFIED` | Live containment adapters (firewall/EDR) are future integrations (`dry_run` default). |
-| **Live Collectors** | Background `asyncio.to_thread` loop (`30s`), `ERI-Monitored/` & `collector_inbox/` watcher, host interfaces/`netstat`/DNS, Windows App Log & USB `DriveType=2`, `CollectorHealthRecord`, `eri_collector.py` offline buffer | `VERIFIED` / `PARTIAL` | IMAP requires `.env` creds; Windows `Security`/`Sysmon` logs require Admin privileges. |
-| **Frontend UI** | 17-page Command Center (`#0B1120` / `#0F172A` / `#151F32` / `#38BDF8`), Dashboard + Live Event Stream, Investigations, Agent Network (Pipeline + Graph + Radar + Timeline), Incidents, Correlation Explorer, Data Sources | `VERIFIED` | `tsc -b && vite build` passes with `0` errors. |
-| **Scenario Replay** | Explicit on-demand `POST /api/replay/load` + Dashboard button (`RECORDED_DATA`), separated from default `ERI_OPERATING_MODE=live` | `VERIFIED` | Verified in `test_live_collectors.py` and live probe (`0` fake incidents on startup). |
+| Dashboard | Implemented | Organization-scoped overview, evidence and incident views, source/agent status | Counts reflect persisted data; they are not a guarantee of full-device coverage |
+| Authentication and organization access | Implemented / partial | Password login, JWT sessions, access requests, email verification, owner approval, tenant-scoped records | Configure a platform owner and SMTP for real email delivery; review role enforcement before production |
+| Email Security Agent | Implemented | Parses submitted email or `.eml`, extracts indicators and attachment bytes, produces a scored finding | Heuristic analysis; authentication headers are not independent cryptographic verification |
+| File Security Agent | Implemented | SHA-256, file-type checks, curated static signatures, archive checks, quarantine storage | No execution, ClamAV service, or dynamic sandbox |
+| Network Security Agent | Implemented | Evaluates supplied flow/domain indicators using bounded heuristics | Metadata only; threat reputation may be simulated; no packet capture by default |
+| Log Analysis Agent | Implemented | Applies rules to supplied/collected endpoint event records | Only available event sources and fields can be analyzed |
+| ERI Coordinator | Implemented | Coordinates investigation work, validates proposed tasks, records agent task/communication outcomes | Bounded workflow; not an autonomous enterprise SOAR |
+| Multi-agent orchestration | Implemented / partial | Specialist findings can prompt follow-up tasks through the Coordinator; state and results persist | Which agents run depends on source, evidence, risk gates, time, and configured telemetry |
+| Investigation management | Implemented | Investigation state, tasks, proposals, timeline/audit events, late-event reassessment | Missing source data can leave an investigation awaiting data |
+| Incident management | Implemented | Correlated findings, incident detail, status and response recommendations | Incident is an analyst workflow record, not proof of compromise |
+| Evidence and correlation | Implemented | Findings, evidence references, entity links, deduplication and risk context | Correlation is an investigative lead; inferred relationships are not causation |
+| Risk assessment | Implemented | Explainable severity/confidence/risk fields and deterministic scoring | Rule quality and input coverage bound the result |
+| Endpoint and background collectors | Partial | Configured folder scan, host network snapshot, selected Windows events, optional IMAP/Gmail polling, standalone collector | Requires backend running, organization mapping, and source permissions/configuration |
+| Network monitoring | Partial | Local interface and active TCP metadata; optional Zeek line ingestion | No full packet capture, router-wide visibility, or other-device discovery by default |
+| USB and file movement | Partial | Removable-drive presence and configured-folder file detection | Not USB file-access auditing or full-filesystem monitoring |
+| Device management | Implemented / partial | Organization-scoped endpoint inventory and collector heartbeat | A heartbeat does not attest that a device is healthy or fully monitored |
+| Integrations | Partial / simulated | Read-only Gmail OAuth code, optional read-only IMAP, Zeek parser, source-health UI | Several connector cards/toggles are presentation/configuration records, not live third-party integrations |
+| Database persistence | Implemented | SQLAlchemy models, SQLite default, additive startup migrations | PostgreSQL deployment and migration behavior require separate validation |
+| Notifications | Partial | OTP and access-request notification paths with status reporting | Delivery requires SMTP; no guaranteed critical-alert paging service |
+| Audit logging | Implemented / partial | Owner/access/investigation and response-related audit records | Audit coverage is not yet a tamper-proof compliance log |
+| Response management | Partial | Approval workflow and dry-run response proposals | No live EDR, firewall, DNS, or mailbox quarantine adapter |
+| Reports and exports | Implemented / partial | Incident/investigation views and available report/export endpoints | Not a compliance-certified reporting system |
+| Settings and configuration | Partial | Environment-based configuration and settings UI | Some displayed settings may not be effective runtime controls; use documented environment variables |
+| Security controls | Partial | Password hashing, JWT, tenant scoping, collector token, encrypted Gmail tokens, bounded workflows | Require a dedicated security review and deployment hardening before production |
+| Error handling and recovery | Partial | Agent task outcomes, collector health, bounded retries, endpoint offline buffer | External outages, permissions, and persistence failures still require operator monitoring |
+| Scenario replay | Implemented | Explicit recorded/synthetic scenario loading | Replay records must not be presented as live telemetry |
+
+## Additional components
+
+ERI also contains an agent communication trace, task proposal validation, Zeek TSV ingestion, optional local-LLM configuration, quarantine file storage, Gmail OAuth state records, collector health records, and endpoint offline buffering. None of these expands visibility beyond the configured input sources.

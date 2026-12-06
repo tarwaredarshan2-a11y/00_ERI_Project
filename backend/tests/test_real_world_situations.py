@@ -19,11 +19,13 @@ from app.api.routes.investigations import cancel_investigation  # noqa: E402
 from app.coordinator.orchestrator import orchestrate_event_investigation  # noqa: E402
 from app.database.migrations import run_migrations  # noqa: E402
 from app.database.seed import seed_database  # noqa: E402
+from app.core.security import hash_password  # noqa: E402
 from app.models.db_models import (  # noqa: E402
     AgentTaskRecord,
     EvidenceRecord,
     IncidentRecord,
     InvestigationRecord,
+    Organisation,
     User,
 )
 from collector import eri_collector  # noqa: E402
@@ -43,6 +45,20 @@ def rw_db(rw_db_path: Path):
     run_migrations(eng)
     session = Sess()
     seed_database(session, include_replay_data=False)
+    if not session.query(Organisation).filter(Organisation.id == "ORG-001").first():
+        session.add(Organisation(id="ORG-001", name="Resilience Test Workspace", domain="resilience.invalid"))
+    if not session.query(User).filter(User.email == "admin@eri-sec.local").first():
+        session.add(
+            User(
+                email="admin@eri-sec.local",
+                full_name="Test Admin",
+                password_hash=hash_password("test-admin-password"),
+                role="admin",
+                organisation_id="ORG-001",
+                is_active=True,
+            )
+        )
+    session.commit()
     try:
         yield session, eng
     finally:

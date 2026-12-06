@@ -29,6 +29,7 @@ def normalize_ingestion_event(
     source_id: str = "SRC-INGEST",
     source_type: str = "api_adapter",
     is_synthetic: bool = False,
+    data_origin: str = "MANUAL",
     timestamp: Any = None,
 ) -> SecurityEvent:
     """Validate and normalize any supported security telemetry into a SecurityEvent."""
@@ -67,6 +68,7 @@ def normalize_ingestion_event(
         event_type="endpoint_log" if et == "auth" else ("network" if et == "threat_intel" else et),
         source_id=source_id,
         source_type=source_type,
+        data_origin="SIMULATED" if is_synthetic else data_origin,
         timestamp=_parse_ts(timestamp),
         is_synthetic=is_synthetic,
         payload=payload,
@@ -77,36 +79,78 @@ def normalize_ingestion_event(
 
 def get_data_source_health() -> list[dict[str, Any]]:
     """Return honest operational status for all ingestion sources."""
+    local_configured = bool(settings.local_data_organisation_id)
     imap_ready = bool(settings.imap_user and settings.imap_password)
     ollama_enabled = os.getenv("ERI_USE_OLLAMA", "false").lower() == "true"
     return [
         {
             "id": "drop_folder_watcher",
             "name": "Drop-Folder & Monitored Directory",
-            "status": "active" if settings.auto_collector_enabled else "paused",
+            "status": (
+                "active"
+                if settings.auto_collector_enabled and local_configured
+                else "not_configured"
+                if settings.auto_collector_enabled
+                else "paused"
+            ),
             "mode": "real_local",
-            "details": f"Watching {settings.monitored_folder_path} & collector_inbox/ every {settings.auto_collector_interval_seconds}s.",
+            "details": (
+                f"Watching {settings.monitored_folder_path} & collector_inbox/ every "
+                f"{settings.auto_collector_interval_seconds}s for organisation "
+                f"{settings.local_data_organisation_id}."
+                if local_configured
+                else "Set ERI_LOCAL_DATA_ORGANISATION_ID to explicitly assign local telemetry to one workspace."
+            ),
         },
         {
             "id": "imap_mailbox",
             "name": "IMAP Live Email Poller",
-            "status": "ready" if imap_ready else "not_configured",
+            "status": "ready" if imap_ready and local_configured else "not_configured",
             "mode": "real_imap" if imap_ready else "unconfigured",
-            "details": "Configured and polling UNSEEN mail." if imap_ready else "Set IMAP_USER and IMAP_PASSWORD in .env.",
+            "details": (
+                "Configured and polling UNSEEN mail."
+                if imap_ready and local_configured
+                else "Set IMAP_USER/IMAP_PASSWORD and ERI_LOCAL_DATA_ORGANISATION_ID to enable."
+            ),
         },
         {
             "id": "host_netstat",
             "name": "Host TCP Socket Snapshot (netstat)",
-            "status": "active",
+            "status": "active" if local_configured and settings.auto_collector_enabled else "not_configured",
             "mode": "real_local",
-            "details": "Point-in-time ESTABLISHED external TCP connection snapshot.",
+            "details": (
+                "Point-in-time local-host ESTABLISHED TCP connection and DNS cache metadata; no packet payload."
+                if local_configured
+                else "Configure ERI_LOCAL_DATA_ORGANISATION_ID before host telemetry is collected."
+            ),
         },
         {
             "id": "windows_event_log",
             "name": "Windows Event Log Collector",
-            "status": "active" if os.name == "nt" else "unsupported_os",
+            "status": (
+                "active"
+                if os.name == "nt" and local_configured and settings.auto_collector_enabled
+                else "not_configured"
+                if os.name == "nt"
+                else "unsupported_os"
+            ),
             "mode": "real_local",
-            "details": "Application Event Log (Security/Sysmon requires elevated privileges).",
+            "details": "Selected Windows Security/Sysmon event IDs and removable-drive presence; channel permissions and Sysmon availability affect coverage.",
+        },
+        {
+            "id": "endpoint_collector",
+            "name": "Standalone Endpoint Collector",
+            "status": (
+                "configured"
+                if settings.endpoint_collector_token and local_configured
+                else "not_configured"
+            ),
+            "mode": "real_local_agent",
+            "details": (
+                "Requires the separately started endpoint collector and a tenant-scoped shared secret."
+                if settings.endpoint_collector_token and local_configured
+                else "Set ERI_ENDPOINT_COLLECTOR_TOKEN and ERI_LOCAL_DATA_ORGANISATION_ID, then configure the collector's local .env."
+            ),
         },
         {
             "id": "threat_intel_feed",

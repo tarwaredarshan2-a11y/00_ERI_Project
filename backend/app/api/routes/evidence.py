@@ -20,6 +20,7 @@ def list_evidence(
     agent_name: str | None = Query(None),
     incident_id: str | None = Query(None),
     severity: str | None = Query(None),
+    data_origin: str | None = Query(None, pattern="^(LIVE|MANUAL|RECORDED|SIMULATED)$"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
@@ -32,6 +33,8 @@ def list_evidence(
         query = query.filter(EvidenceRecord.incident_id == incident_id)
     if severity:
         query = query.filter(EvidenceRecord.severity == severity)
+    if data_origin:
+        query = query.filter(EvidenceRecord.data_origin == data_origin)
 
     rows = query.order_by(EvidenceRecord.observed_at.desc()).limit(200).all()
     return [
@@ -40,6 +43,7 @@ def list_evidence(
             "finding_id": r.finding_id,
             "agent_name": r.agent_name,
             "source_id": r.source_id,
+            "data_origin": r.data_origin,
             "finding_type": r.finding_type,
             "severity": r.severity,
             "confidence": r.confidence,

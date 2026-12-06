@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.agents.registry import DEFAULT_AGENT_REGISTRY
 from app.coordinator.correlation import build_correlation_graph
 from app.coordinator.supervisor import InvestigationSupervisor
+from app.core.config import settings
 from app.core.security import get_current_user
 from app.database.seed import seed_replay_scenario_data
 from app.database.session import get_db
@@ -48,17 +49,40 @@ def data_sources_health(
     current_user: User = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
     base = get_data_source_health()
-    persisted = {r.collector_id: r for r in db.query(CollectorHealthRecord).all()}
-    for item in base:
-        cid = "folder_watcher" if item["id"] == "drop_folder_watcher" else (
-            "imap_email_poller" if item["id"] == "imap_mailbox" else (
-                "host_network_snapshot" if item["id"] == "host_netstat" else (
-                    "windows_event_collector" if item["id"] == "windows_event_log" else item["id"]
+    local_source_ids = {
+        "drop_folder_watcher",
+        "imap_mailbox",
+        "host_netstat",
+        "windows_event_log",
+        "endpoint_collector",
+    }
+    configured_for_user = current_user.organisation_id == settings.local_data_organisation_id
+    if not configured_for_user:
+        for item in base:
+            if item["id"] in local_source_ids:
+                item.update(
+                    {
+                        "status": "not_assigned",
+                        "mode": "tenant_isolated",
+                        "details": "Host-level telemetry is not assigned to this workspace.",
+                    }
                 )
-            )
-        )
-        rec = persisted.get(cid)
-        if rec:
+    persisted = {
+        r.collector_id: r
+        for r in db.query(CollectorHealthRecord)
+        .filter(CollectorHealthRecord.organisation_id == current_user.organisation_id)
+        .all()
+    }
+    for item in base:
+        cid = {
+            "drop_folder_watcher": "folder_watcher",
+            "imap_mailbox": "imap_email_poller",
+            "host_netstat": "host_network_snapshot",
+            "windows_event_log": "windows_event_collector",
+            "endpoint_collector": "endpoint_agent",
+        }.get(item["id"], item["id"])
+        rec = persisted.get(f"{current_user.organisation_id}:{cid}") or persisted.get(cid)
+        if rec and configured_for_user:
             item.update(
                 {
                     "configured": rec.configured,
@@ -207,8 +231,9 @@ def ingest_security_event(
             payload=req.payload,
             organisation_id=current_user.organisation_id,
             source_id=req.source_id,
-            source_type=req.source_type,
+            source_type="manual_api_ingest",
             is_synthetic=req.is_synthetic,
+            data_origin="MANUAL",
             timestamp=req.timestamp,
         )
     except ValueError as exc:
@@ -253,8 +278,9 @@ def append_investigation_event(
             payload=req.payload,
             organisation_id=current_user.organisation_id,
             source_id=req.source_id,
-            source_type=req.source_type,
+            source_type="manual_api_ingest",
             is_synthetic=req.is_synthetic,
+            data_origin="MANUAL",
             timestamp=req.timestamp,
         )
     except ValueError as exc:
@@ -284,6 +310,7 @@ def cancel_investigation(
         db.query(AgentTaskRecord)
         .filter(
             AgentTaskRecord.investigation_id == investigation_id,
+            AgentTaskRecord.organisation_id == current_user.organisation_id,
             AgentTaskRecord.status.in_(["pending", "running"]),
         )
         .all()
@@ -356,31 +383,46 @@ def get_investigation_detail(
 
     tasks = (
         db.query(AgentTaskRecord)
-        .filter(AgentTaskRecord.investigation_id == investigation_id)
+        .filter(
+            AgentTaskRecord.investigation_id == investigation_id,
+            AgentTaskRecord.organisation_id == current_user.organisation_id,
+        )
         .order_by(AgentTaskRecord.created_at.asc())
         .all()
     )
     proposals = (
         db.query(AgentTaskProposalRecord)
-        .filter(AgentTaskProposalRecord.investigation_id == investigation_id)
+        .filter(
+            AgentTaskProposalRecord.investigation_id == investigation_id,
+            AgentTaskProposalRecord.organisation_id == current_user.organisation_id,
+        )
         .order_by(AgentTaskProposalRecord.created_at.asc())
         .all()
     )
     messages = (
         db.query(AgentMessageRecord)
-        .filter(AgentMessageRecord.investigation_id == investigation_id)
+        .filter(
+            AgentMessageRecord.investigation_id == investigation_id,
+            AgentMessageRecord.organisation_id == current_user.organisation_id,
+        )
         .order_by(AgentMessageRecord.timestamp.asc())
         .all()
     )
     evidence = (
         db.query(EvidenceRecord)
-        .filter(EvidenceRecord.investigation_id == investigation_id)
+        .filter(
+            EvidenceRecord.investigation_id == investigation_id,
+            EvidenceRecord.organisation_id == current_user.organisation_id,
+        )
         .order_by(EvidenceRecord.event_time.asc())
         .all()
     )
     audits = (
         db.query(AuditEventRecord)
-        .filter(AuditEventRecord.investigation_id == investigation_id)
+        .filter(
+            AuditEventRecord.investigation_id == investigation_id,
+            AuditEventRecord.organisation_id == current_user.organisation_id,
+        )
         .order_by(AuditEventRecord.timestamp.asc())
         .all()
     )

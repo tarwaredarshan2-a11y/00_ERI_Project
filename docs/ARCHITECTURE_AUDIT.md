@@ -1,6 +1,8 @@
-# ERI Architecture Audit (Phase 1 Baseline)
+# ERI Architecture Audit (Historical Phase 1 Baseline)
 
-**Audit Date:** 2026-12-06  
+> **Historical snapshot:** This document records an earlier baseline and is not an accurate description of the current implementation. Use the current [feature inventory](ERI_FEATURE_INVENTORY.md), [architecture](ERI_FINAL_ARCHITECTURE.md), and [known limitations](ERI_KNOWN_LIMITATIONS.md) for present-day behavior. Historical claims below (including test counts, credentials, connectors, and missing modules) must not be used as current project status.
+
+**Audit Date:** 2026-12-06
 **Scope:** Full-repository audit of `00_ERI_Project` (backend, specialist agents, coordinator, collectors, database models, API routes, frontend, and test suites) prior to Phase 2–7 upgrades.
 
 ---

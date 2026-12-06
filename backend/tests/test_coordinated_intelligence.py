@@ -31,7 +31,7 @@ from app.schemas.soc import SecurityEvent  # noqa: E402
 def db():
     run_migrations(engine)
     session = SessionLocal()
-    seed_database(session)
+    seed_database(session, include_replay_data=True)
     try:
         yield session
     finally:

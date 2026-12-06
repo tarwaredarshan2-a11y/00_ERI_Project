@@ -256,6 +256,7 @@ class InvestigationSupervisor:
 
             exec_res = outcome.result
             finding = exec_res.finding
+            finding.data_origin = event.data_origin
             if latest_incident_id and not finding.incident_id:
                 finding.incident_id = latest_incident_id
 

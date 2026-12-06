@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import imaplib
 import json
+import logging
 import os
 import re
 import socket
@@ -30,6 +31,7 @@ from app.coordinator.orchestrator import orchestrate_email_investigation, orches
 from app.core.config import settings
 from app.models.db_models import (
     CollectorHealthRecord,
+    CollectorEventRecord,
     EvidenceRecord,
     NetworkInterfaceRecord,
     NetworkSessionRecord,
@@ -54,6 +56,7 @@ LAST_RUN_SUMMARY: dict[str, Any] = {
 }
 
 TCP_LINE_RE = re.compile(r"^\s*TCP\s+(\S+):(\d+)\s+(\S+):(\d+)\s+ESTABLISHED\s+(\d+)?", re.IGNORECASE)
+logger = logging.getLogger(__name__)
 
 
 def _utc_now() -> datetime:
@@ -72,12 +75,30 @@ def _upsert_collector_health(
     last_error: str = "",
     events_delta: int = 0,
     capabilities: list[str] | None = None,
+    organisation_id: str = "ORG-001",
 ) -> None:
     now = _utc_now()
-    row = db.query(CollectorHealthRecord).filter(CollectorHealthRecord.collector_id == collector_id).first()
+    scoped_collector_id = f"{organisation_id}:{collector_id}"
+    row = (
+        db.query(CollectorHealthRecord)
+        .filter(CollectorHealthRecord.collector_id == scoped_collector_id)
+        .first()
+    )
+    if row is None:
+        row = (
+            db.query(CollectorHealthRecord)
+            .filter(
+                CollectorHealthRecord.collector_id == collector_id,
+                CollectorHealthRecord.organisation_id == organisation_id,
+            )
+            .first()
+        )
+        if row is not None:
+            row.collector_id = scoped_collector_id
     if not row:
         row = CollectorHealthRecord(
-            collector_id=collector_id,
+            collector_id=scoped_collector_id,
+            organisation_id=organisation_id,
             name=name,
             configured=configured,
             authenticated=authenticated,
@@ -92,6 +113,7 @@ def _upsert_collector_health(
         )
         db.add(row)
     else:
+        row.organisation_id = organisation_id
         row.name = name
         row.configured = configured
         row.authenticated = authenticated
@@ -105,6 +127,79 @@ def _upsert_collector_health(
         row.events_collected_total = (row.events_collected_total or 0) + max(0, events_delta)
         if capabilities is not None:
             row.capabilities_json = json.dumps(capabilities)
+    db.commit()
+
+
+def _collector_event_keys(
+    organisation_id: str,
+    device_id: str,
+    source_id: str,
+    events: list[dict[str, Any]],
+) -> list[str]:
+    keys = []
+    for event in events:
+        identity = event.get("record_id")
+        if not identity:
+            identity = hashlib.sha256(
+                json.dumps(event, sort_keys=True, default=str).encode("utf-8")
+            ).hexdigest()
+        stable_identity = f"{event.get('channel', '')}:{event.get('event_type', '')}:{identity}"
+        keys.append(
+            hashlib.sha256(
+                f"{organisation_id}:{device_id}:{source_id}:{stable_identity}".encode("utf-8")
+            ).hexdigest()
+        )
+    return keys
+
+
+def _filter_persisted_collector_events(
+    db: Session,
+    organisation_id: str,
+    device_id: str,
+    source_id: str,
+    events: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    keys = _collector_event_keys(organisation_id, device_id, source_id, events)
+    existing = {
+        row[0]
+        for row in db.query(CollectorEventRecord.event_key)
+        .filter(CollectorEventRecord.event_key.in_(keys))
+        .all()
+    } if keys else set()
+    selected_events: list[dict[str, Any]] = []
+    selected_keys: list[str] = []
+    seen: set[str] = set()
+    for event, key in zip(events, keys):
+        if key in existing or key in seen:
+            continue
+        seen.add(key)
+        selected_events.append(event)
+        selected_keys.append(key)
+    return selected_events, selected_keys
+
+
+def _remember_collector_events(
+    db: Session,
+    organisation_id: str,
+    device_id: str,
+    source_id: str,
+    events: list[dict[str, Any]],
+    event_keys: list[str],
+) -> None:
+    now = _utc_now()
+    db.add_all(
+        [
+            CollectorEventRecord(
+                event_key=key,
+                organisation_id=organisation_id,
+                device_id=device_id,
+                source_id=source_id,
+                event_type=str(event.get("event_type", ""))[:64],
+                observed_at=now,
+            )
+            for event, key in zip(events, event_keys)
+        ]
+    )
     db.commit()
 
 
@@ -169,6 +264,7 @@ def poll_imap_inbox(db: Session, organisation_id: str, limit: int = 5) -> dict[s
             permission_status="credentials_missing",
             last_error="IMAP_USER/IMAP_PASSWORD not set in .env",
             capabilities=["imap_readonly_peek", "eml_attachment_extraction"],
+            organisation_id=organisation_id,
         )
         return {"status": "not_configured", "processed_count": 0, "reason": "IMAP_USER/IMAP_PASSWORD not set in .env"}
 
@@ -189,6 +285,7 @@ def poll_imap_inbox(db: Session, organisation_id: str, limit: int = 5) -> dict[s
                     running=True,
                     health_state="connected_no_new_events",
                     capabilities=["imap_readonly_peek", "eml_attachment_extraction"],
+                    organisation_id=organisation_id,
                 )
                 return {"status": "ok", "processed_count": 0, "skipped_duplicates": 0}
             msg_ids = data[0].split()[-limit:]
@@ -210,6 +307,9 @@ def poll_imap_inbox(db: Session, organisation_id: str, limit: int = 5) -> dict[s
                     db=db,
                     organisation_id=organisation_id,
                     raw_eml=raw_eml,
+                    source_id="SRC-IMAP-INBOX",
+                    source_type="imap_readonly",
+                    data_origin="LIVE",
                 )
                 processed.append(
                     {
@@ -229,6 +329,7 @@ def poll_imap_inbox(db: Session, organisation_id: str, limit: int = 5) -> dict[s
             health_state=state,
             events_delta=len(processed),
             capabilities=["imap_readonly_peek", "eml_attachment_extraction"],
+            organisation_id=organisation_id,
         )
         return {"status": "ok", "processed_count": len(processed), "skipped_duplicates": skipped, "processed": processed}
     except Exception as exc:
@@ -243,6 +344,7 @@ def poll_imap_inbox(db: Session, organisation_id: str, limit: int = 5) -> dict[s
             permission_status="auth_or_network_error",
             last_error=str(exc),
             capabilities=["imap_readonly_peek", "eml_attachment_extraction"],
+            organisation_id=organisation_id,
         )
         return {"status": "error", "processed_count": len(processed), "error": str(exc)}
 
@@ -332,6 +434,9 @@ def scan_inbox_directory(db: Session, organisation_id: str) -> dict[str, Any]:
                     db=db,
                     organisation_id=organisation_id,
                     raw_eml=raw,
+                    source_id=f"SRC-WATCHER-{folder.name}",
+                    source_type="live_file_watcher",
+                    data_origin="LIVE",
                 )
                 processed.append(
                     {
@@ -352,6 +457,7 @@ def scan_inbox_directory(db: Session, organisation_id: str) -> dict[str, Any]:
                     source_id=f"SRC-WATCHER-{folder.name}",
                     source_type="live_file_watcher",
                     title=f"Live file {event_kind}: {entry.name}",
+                    data_origin="LIVE",
                 )
                 processed.append(
                     {
@@ -379,6 +485,7 @@ def scan_inbox_directory(db: Session, organisation_id: str) -> dict[str, Any]:
         health_state="connected_collecting" if processed else "connected_no_new_events",
         events_delta=len(processed),
         capabilities=["create_detect", "modify_detect", "delete_detect", "sha256_dedup"],
+        organisation_id=organisation_id,
     )
 
     return {
@@ -415,7 +522,10 @@ def discover_local_network_interfaces(db: Session, organisation_id: str) -> list
                     ip_addr = str(it.get("IP", "127.0.0.1"))
                     prefix = str(it.get("Prefix", "24"))
                     gw = str(it.get("Gateway", ""))
-                    rec_id = f"IF-{hostname[:12]}-{iface[:24]}".replace(" ", "_")
+                    digest = hashlib.sha256(
+                        f"{organisation_id}:{hostname}:{iface}".encode("utf-8")
+                    ).hexdigest()[:12].upper()
+                    rec_id = f"IF-{digest}"
                     row = db.query(NetworkInterfaceRecord).filter(NetworkInterfaceRecord.id == rec_id).first()
                     if not row:
                         row = NetworkInterfaceRecord(
@@ -444,8 +554,14 @@ def discover_local_network_interfaces(db: Session, organisation_id: str) -> list
         try:
             ip_addr = socket.gethostbyname(hostname)
         except Exception:
-            ip_addr = "127.0.0.1"
-        rec_id = f"IF-{hostname[:12]}-primary".replace(" ", "_")
+            logger.exception("Could not resolve local host address")
+            return discovered
+        if ip_addr == "127.0.0.1":
+            return discovered
+        digest = hashlib.sha256(
+            f"{organisation_id}:{hostname}:primary".encode("utf-8")
+        ).hexdigest()[:12].upper()
+        rec_id = f"IF-{digest}"
         row = db.query(NetworkInterfaceRecord).filter(NetworkInterfaceRecord.id == rec_id).first()
         if not row:
             row = NetworkInterfaceRecord(
@@ -500,17 +616,20 @@ def collect_host_network_snapshot(db: Session, organisation_id: str) -> dict[str
         )
         events: list[dict[str, Any]] = []
         seen_pairs: set[tuple[str, int]] = set()
+        process_ids: set[int] = set()
         for line in proc.stdout.splitlines():
             m = TCP_LINE_RE.match(line)
             if not m:
                 continue
-            src_ip, _, dst_ip, dst_port_str, _pid = m.groups()
+            src_ip, _, dst_ip, dst_port_str, pid_raw = m.groups()
             if dst_ip in ("127.0.0.1", "::1", "0.0.0.0", "[::1]") or dst_ip.startswith("127."):
                 continue
             dst_port = int(dst_port_str)
             if (dst_ip, dst_port) in seen_pairs:
                 continue
             seen_pairs.add((dst_ip, dst_port))
+            if pid_raw and pid_raw.isdigit():
+                process_ids.add(int(pid_raw))
             events.append(
                 {
                     "src_ip": src_ip,
@@ -519,16 +638,60 @@ def collect_host_network_snapshot(db: Session, organisation_id: str) -> dict[str
                     "protocol": "TCP",
                     "device": hostname,
                     "bytes_out": 0,
+                    "process_id": int(pid_raw) if pid_raw and pid_raw.isdigit() else None,
                 }
             )
+        if os.name == "nt" and process_ids:
+            ids_arg = ",".join(str(pid) for pid in sorted(process_ids))
+            ps_processes = (
+                f"Get-Process -Id {ids_arg} -ErrorAction SilentlyContinue | "
+                "Select-Object Id, ProcessName | ConvertTo-Json -Compress"
+            )
+            process_result = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", ps_processes],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            process_raw = (process_result.stdout or "").strip()
+            if process_raw:
+                parsed_processes = json.loads(process_raw)
+                process_items = parsed_processes if isinstance(parsed_processes, list) else [parsed_processes]
+                names_by_pid = {
+                    int(item["Id"]): str(item.get("ProcessName", ""))
+                    for item in process_items
+                    if str(item.get("Id", "")).isdigit()
+                }
+                for event in events:
+                    pid = event.get("process_id")
+                    if pid is not None:
+                        event["process"] = names_by_pid.get(pid, "")
         for dom in dns_domains[:10]:
             events.append({"src_ip": "127.0.0.1", "dst_ip": "", "dst_port": 53, "protocol": "DNS", "domain": dom, "device": hostname})
 
         # Persist real NetworkSessionRecord samples (cap at 20 per cycle)
         for ev in events[:20]:
-            db.add(
-                NetworkSessionRecord(
-                    session_id=f"NS-{uuid.uuid4().hex[:8].upper()}",
+            identity = "|".join(
+                (
+                    organisation_id,
+                    hostname,
+                    ev["src_ip"],
+                    str(ev.get("dst_ip", "")),
+                    str(ev.get("dst_port", 0)),
+                    str(ev.get("domain", "")),
+                    str(ev.get("process_id", "")),
+                )
+            )
+            session_id = f"NS-{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:20].upper()}"
+            session = (
+                db.query(NetworkSessionRecord)
+                .filter(NetworkSessionRecord.session_id == session_id)
+                .first()
+            )
+            if session is None:
+                session = NetworkSessionRecord(
+                    session_id=session_id,
                     organisation_id=organisation_id,
                     hostname=hostname,
                     src_ip=ev["src_ip"][:64],
@@ -536,9 +699,12 @@ def collect_host_network_snapshot(db: Session, organisation_id: str) -> dict[str
                     dst_port=int(ev.get("dst_port", 0)),
                     protocol=ev.get("protocol", "TCP"),
                     domain=str(ev.get("domain", ""))[:240],
+                    process_name=str(ev.get("process", ""))[:120],
                     visibility_scope="local_host_telemetry",
                 )
-            )
+            else:
+                session.observed_at = _utc_now()
+            db.add(session)
         db.commit()
 
         if not events:
@@ -551,6 +717,7 @@ def collect_host_network_snapshot(db: Session, organisation_id: str) -> dict[str
                 running=True,
                 health_state="connected_no_new_events",
                 capabilities=["interface_discovery", "tcp_sockets", "dns_cache"],
+                organisation_id=organisation_id,
             )
             return {"status": "ok", "interfaces": len(interfaces), "events_observed": 0, "skipped_duplicate": False}
 
@@ -572,6 +739,7 @@ def collect_host_network_snapshot(db: Session, organisation_id: str) -> dict[str
                 running=True,
                 health_state="connected_no_new_events",
                 capabilities=["interface_discovery", "tcp_sockets", "dns_cache"],
+                organisation_id=organisation_id,
             )
             return {"status": "ok", "interfaces": len(interfaces), "events_observed": len(events), "skipped_duplicate": True}
 
@@ -590,10 +758,12 @@ def collect_host_network_snapshot(db: Session, organisation_id: str) -> dict[str
                 source_id="SRC-HOST-NETSTAT-DNS",
                 source_type="live_host_network",
                 title=f"Live host network anomaly ({hostname})",
+                data_origin="LIVE",
             )
             finding_id = orch["primary_finding"].get("finding_id")
             sev = orch["primary_finding"].get("severity")
         else:
+            res["finding"].data_origin = "LIVE"
             ev = persist_finding_and_correlate(db, res["finding"])
             finding_id = ev.finding_id
             sev = ev.severity
@@ -607,6 +777,7 @@ def collect_host_network_snapshot(db: Session, organisation_id: str) -> dict[str
             health_state="connected_collecting",
             events_delta=len(events[:20]),
             capabilities=["interface_discovery", "tcp_sockets", "dns_cache"],
+            organisation_id=organisation_id,
         )
         return {
             "status": "ok",
@@ -626,6 +797,7 @@ def collect_host_network_snapshot(db: Session, organisation_id: str) -> dict[str
             health_state="source_unavailable",
             last_error=str(exc),
             capabilities=["interface_discovery", "tcp_sockets", "dns_cache"],
+            organisation_id=organisation_id,
         )
         return {"status": "error", "error": str(exc)}
 
@@ -643,6 +815,7 @@ def collect_windows_security_logs(db: Session, organisation_id: str) -> dict[str
             health_state="unsupported_capability",
             permission_status="non_windows_os",
             capabilities=["win_event_log", "process_cmdline", "usb_pnp"],
+            organisation_id=organisation_id,
         )
         return {"status": "unsupported_os", "events_observed": 0}
     try:
@@ -650,26 +823,115 @@ def collect_windows_security_logs(db: Session, organisation_id: str) -> dict[str
         username = os.environ.get("USERNAME", "local_user")
         events: list[dict[str, Any]] = []
 
-        # 1. Windows Application Event Log
-        ps_ev = (
-            "Get-WinEvent -LogName Application -MaxEvents 5 | "
-            "Select-Object RecordId, Id, ProviderName, Message | ConvertTo-Json -Compress"
+        # Read selected Security/Sysmon event IDs; command lines and raw event text are not retained.
+        ps_ev = r"""
+$ErrorActionPreference = 'Stop'
+$channels = @(
+  @{ Name = 'Security'; Ids = @(4624, 4625, 4688, 4663, 1102) },
+  @{ Name = 'Microsoft-Windows-Sysmon/Operational'; Ids = @(1, 3, 11, 22) }
+)
+$records = @()
+$errors = @()
+foreach ($channel in $channels) {
+  try {
+    Get-WinEvent -FilterHashtable @{ LogName = $channel.Name; Id = $channel.Ids } -MaxEvents 10 -ErrorAction Stop |
+      ForEach-Object {
+        $xml = [xml]$_.ToXml()
+        $values = @{}
+        foreach ($item in $xml.Event.EventData.Data) {
+          if ($item.Name) { $values[[string]$item.Name] = [string]$item.'#text' }
+        }
+        $records += [PSCustomObject]@{
+          Channel = $channel.Name
+          RecordId = $_.RecordId
+          Id = $_.Id
+          TimeCreated = $_.TimeCreated.ToUniversalTime().ToString('o')
+          ProcessName = $values['Image']
+          Account = if ($values['TargetUserName']) { $values['TargetUserName'] } else { $values['SubjectUserName'] }
+          Domain = $values['QueryName']
+          SourceIp = $values['IpAddress']
+          DestinationIp = $values['DestinationIp']
+          DestinationPort = $values['DestinationPort']
+          FilePath = $values['TargetFilename']
+        }
+      }
+  } catch {
+    $errors += [PSCustomObject]@{ Channel = $channel.Name; Error = $_.Exception.Message }
+  }
+}
+[PSCustomObject]@{ Events = $records; Errors = $errors } | ConvertTo-Json -Compress -Depth 4
+"""
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_ev],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
         )
-        proc = subprocess.run(["powershell", "-NoProfile", "-Command", ps_ev], capture_output=True, text=True, timeout=6, check=False)
         raw_out = (proc.stdout or "").strip()
+        read_errors: list[dict[str, str]] = []
         if raw_out:
             parsed = json.loads(raw_out)
-            items = parsed if isinstance(parsed, list) else [parsed]
-            for it in items:
+            raw_events = parsed.get("Events", [])
+            event_items = raw_events if isinstance(raw_events, list) else [raw_events] if raw_events else []
+            for item in event_items:
+                event_id = item.get("Id", 0)
+                process_name = str(item.get("ProcessName") or "")
+                account = str(item.get("Account") or "")
+                domain = str(item.get("Domain") or "")
+                dst_ip = str(item.get("DestinationIp") or "")
+                file_path = str(item.get("FilePath") or "")
+                safe_fields = [
+                    str(item.get("Channel") or ""),
+                    f"event_id={event_id}",
+                    f"process={process_name}",
+                    f"account={account}",
+                    f"domain={domain}",
+                    f"destination_ip={dst_ip}",
+                    f"file={file_path}",
+                ]
                 events.append(
                     {
-                        "event_type": f"win_event_{it.get('Id', 0)}",
+                        "record_id": str(item.get("RecordId") or ""),
+                        "channel": str(item.get("Channel") or ""),
+                        "event_type": f"win_event_{event_id}",
+                        "event_id": int(event_id),
+                        "timestamp": str(item.get("TimeCreated") or ""),
                         "device": hostname,
-                        "user": username,
-                        "process": str(it.get("ProviderName", "windows")),
-                        "message": str(it.get("Message", ""))[:300],
+                        "user": account or username,
+                        "process": process_name,
+                        "domain": domain,
+                        "src_ip": str(item.get("SourceIp") or ""),
+                        "dst_ip": dst_ip,
+                        "dst_port": int(item.get("DestinationPort") or 0)
+                        if str(item.get("DestinationPort") or "").isdigit()
+                        else 0,
+                        "file": file_path,
+                        "message": " ".join(field for field in safe_fields if field.strip())[:600],
                     }
                 )
+            raw_errors = parsed.get("Errors", [])
+            if isinstance(raw_errors, dict):
+                read_errors = [raw_errors]
+            elif isinstance(raw_errors, list):
+                read_errors = raw_errors
+            elif isinstance(raw_errors, str) and raw_errors:
+                read_errors = [{"Channel": "", "Error": raw_errors}]
+
+        read_errors = [
+            item
+            for item in read_errors
+            if not any(
+                phrase in str(item.get("Error", "")).lower()
+                for phrase in (
+                    "no events were found",
+                    "cannot find path",
+                    "channel could not be found",
+                    "specified channel",
+                    "there is not an event log",
+                )
+            )
+        ]
 
         # 2. Live USB Removable Drives (DriveType=2)
         ps_usb = "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' | Select-Object DeviceID, VolumeName, Size | ConvertTo-Json -Compress"
@@ -693,16 +955,34 @@ def collect_windows_security_logs(db: Session, organisation_id: str) -> dict[str
                         }
                     )
 
-        # 3. Check Security Event Log access honestly (requires Admin)
-        sec_proc = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", "Get-WinEvent -LogName Security -MaxEvents 1 | Select-Object Id | ConvertTo-Json -Compress"],
-            capture_output=True,
-            text=True,
-            timeout=4,
-            check=False,
+        security_error = next(
+            (
+                str(item.get("Error", ""))
+                for item in read_errors
+                if isinstance(item, dict)
+                if item.get("Channel") == "Security"
+                and (
+                    "access is denied" in str(item.get("Error", "")).lower()
+                    or "unauthorized" in str(item.get("Error", "")).lower()
+                )
+            ),
+            "",
         )
-        perm_status = "ok" if sec_proc.returncode == 0 and (sec_proc.stdout or "").strip() else "limited_non_admin"
+        perm_status = (
+            "limited_non_admin"
+            if security_error
+            else "partial"
+            if read_errors
+            else "ok"
+        )
 
+        events, event_keys = _filter_persisted_collector_events(
+            db,
+            organisation_id,
+            hostname,
+            "SRC-WIN-LIVE-COLLECTOR",
+            events,
+        )
         if not events:
             _upsert_collector_health(
                 db,
@@ -711,14 +991,26 @@ def collect_windows_security_logs(db: Session, organisation_id: str) -> dict[str
                 configured=True,
                 authenticated=True,
                 running=True,
-                health_state="connected_no_new_events",
+                health_state=(
+                    "permission_limited"
+                    if perm_status == "limited_non_admin"
+                    else "collection_error"
+                    if perm_status == "partial"
+                    else "connected_no_new_events"
+                ),
                 permission_status=perm_status,
                 capabilities=["win_application_log", "usb_drive_detect"],
+                organisation_id=organisation_id,
             )
-            return {"status": "permission_limited", "events_observed": 0, "permission_status": perm_status}
+            return {
+                "status": "permission_limited" if perm_status == "limited_non_admin" else "error" if perm_status == "partial" else "ok",
+                "events_observed": 0,
+                "permission_status": perm_status,
+                "collection_errors": read_errors,
+            }
 
         batch_hash = hashlib.sha256(
-            json.dumps([(e["event_type"], e["message"][:60]) for e in events], sort_keys=True).encode("utf-8")
+            json.dumps(events, sort_keys=True, default=str).encode("utf-8")
         ).hexdigest()
         existing = (
             db.query(EvidenceRecord)
@@ -733,9 +1025,24 @@ def collect_windows_security_logs(db: Session, organisation_id: str) -> dict[str
                 configured=True,
                 authenticated=True,
                 running=True,
-                health_state="connected_no_new_events",
+                health_state=(
+                    "permission_limited"
+                    if perm_status == "limited_non_admin"
+                    else "collection_error"
+                    if perm_status == "partial"
+                    else "connected_no_new_events"
+                ),
                 permission_status=perm_status,
                 capabilities=["win_application_log", "usb_drive_detect"],
+                organisation_id=organisation_id,
+            )
+            _remember_collector_events(
+                db,
+                organisation_id,
+                hostname,
+                "SRC-WIN-LIVE-COLLECTOR",
+                events,
+                event_keys,
             )
             return {"status": "ok", "events_observed": len(events), "usb_drives": usb_drives, "skipped_duplicate": True}
 
@@ -754,10 +1061,12 @@ def collect_windows_security_logs(db: Session, organisation_id: str) -> dict[str
                 source_id="SRC-WIN-LIVE-COLLECTOR",
                 source_type="live_windows_event",
                 title=f"Live endpoint log alert ({hostname})",
+                data_origin="LIVE",
             )
             finding_id = orch["primary_finding"].get("finding_id")
             sev = orch["primary_finding"].get("severity")
         else:
+            res["finding"].data_origin = "LIVE"
             ev = persist_finding_and_correlate(db, res["finding"])
             finding_id = ev.finding_id
             sev = ev.severity
@@ -768,10 +1077,17 @@ def collect_windows_security_logs(db: Session, organisation_id: str) -> dict[str
             configured=True,
             authenticated=True,
             running=True,
-            health_state="connected_collecting",
+            health_state=(
+                "permission_limited"
+                if perm_status == "limited_non_admin"
+                else "collection_error"
+                if perm_status == "partial"
+                else "connected_collecting"
+            ),
             permission_status=perm_status,
             events_delta=len(events),
             capabilities=["win_application_log", "usb_drive_detect"],
+            organisation_id=organisation_id,
         )
         return {
             "status": "ok",
@@ -780,6 +1096,7 @@ def collect_windows_security_logs(db: Session, organisation_id: str) -> dict[str
             "permission_status": perm_status,
             "finding_id": finding_id,
             "severity": sev,
+            "collection_errors": read_errors,
         }
     except Exception as exc:
         _upsert_collector_health(
@@ -792,11 +1109,12 @@ def collect_windows_security_logs(db: Session, organisation_id: str) -> dict[str
             health_state="source_unavailable",
             last_error=str(exc),
             capabilities=["win_application_log", "usb_drive_detect"],
+            organisation_id=organisation_id,
         )
         return {"status": "error", "error": str(exc)}
 
 
-def run_all_collectors(db: Session, organisation_id: str = "ORG-001") -> dict[str, Any]:
+def run_all_collectors(db: Session, organisation_id: str) -> dict[str, Any]:
     """Execute all 4 live collectors in one pass and update LAST_RUN_SUMMARY."""
     results = {
         "imap_email_poller": poll_imap_inbox(db, organisation_id),

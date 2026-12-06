@@ -1,35 +1,41 @@
-# ERI Final Architecture
+# ERI Architecture
 
-## 1. System Overview
-**ERI (Evidence-Based Risk Intelligence)** is a local-first, Mini-SOC multi-agent cybersecurity investigation platform built on **FastAPI + SQLAlchemy 2.0 + SQLite/PostgreSQL** (backend) and **React 18 + TypeScript + Tailwind CSS + React Flow + Recharts** (frontend).
+## System overview
+
+ERI is a local-first, multi-agent triage and investigation application. The backend uses FastAPI, SQLAlchemy, and SQLite by default; the frontend uses React, TypeScript, and Vite. External services and endpoint collectors are optional, separately configured inputs.
 
 ```text
-Live / Manual / Replay Sources (IMAP, Downloads/, ERI-Monitored/, netstat/DNS, WinEvent/USB, Zeek, API)
-        │
-        ▼
-Normalization & Deduplication (SecurityEvent, SHA-256, Message-ID, data_origin)
-        │
-        ▼
-InvestigationSupervisor (AGENT PROPOSES -> VALIDATES -> DISPATCHES -> SHARED STATE -> COMPLETION ENGINE)
-  ├── Email Security Agent (email_security)
-  ├── File Security Agent (file_security)
-  ├── Network Security Agent (network_security)
-  └── Endpoint Log Analysis Agent (log_analysis)
-        │
-        ▼
-Correlation Engine (24h Entity Match + Observed vs. Inferred Graph + Conflict/Duplicate Detection)
-        │
-        ▼
-Risk Engine + Response Engine (RBAC Approval, Dry-Run Default, Post-Action Verification) + 13-Section Reports
-        │
-        ▼
-ERI Evidence Intelligence Command Center (17-Page React Dashboard + /agent-network + /investigations)
+Configured sources
+  ├─ Manual email/file/network/log analysis
+  ├─ Folder watcher and optional IMAP/Gmail
+  ├─ Local host network + selected Windows events
+  ├─ Authenticated standalone endpoint collector
+  └─ Supported Zeek text ingestion
+            │
+            ▼
+Specialist analyzers (Email / File / Network / Log)
+            │ findings and bounded proposals
+            ▼
+ERI Coordinator → task validation/dispatch → correlation and risk assessment
+            │
+            ▼
+Database persistence → investigation/incident views → analyst review
 ```
 
-## 2. Core Architectural Modules
-- **Agent Contracts & Registry:** `backend/app/agents/base.py`, `backend/app/agents/registry.py` (`BaseAgent`, `AgentRegistry`, `AgentCapabilityRegistry`).
-- **Dynamic Orchestration:** `backend/app/coordinator/{supervisor,task_planner,task_validator,task_dispatcher,task_queue,state_manager,completion_engine}.py`.
-- **Correlation, Risk & Response:** `backend/app/coordinator/{correlation,risk,response_engine,report_builder}.py`.
-- **Ingestion & Collectors:** `backend/app/ingestion/adapters.py`, `backend/app/collectors/local_collectors.py`, `backend/collector/eri_collector.py`.
-- **Database & Migrations:** `backend/app/models/db_models.py`, `backend/app/database/{migrations,seed,session}.py`.
-- **API Routes:** `backend/app/api/routes/{auth,overview,incidents,agents,evidence,integrations,investigations,responses}.py` + `WS /ws/live`.
+## Main components
+
+- **Authentication and onboarding:** `backend/app/api/routes/auth.py`, `backend/app/core/security.py`, and the platform-owner UI support owner bootstrap, access requests, verification, and organization-scoped users.
+- **Gmail:** `backend/app/integrations/gmail_oauth.py` and `backend/app/api/routes/gmail.py` implement optional read-only OAuth, encrypted token storage, bounded polling, and message deduplication. Live provider connectivity depends on Google configuration and consent.
+- **Collectors:** `backend/app/collectors/local_collectors.py` handles configured local sources; `backend/collector/eri_collector.py` is a separately run endpoint agent. Neither is a full endpoint security sensor.
+- **Specialists:** `backend/app/agents/` contains email, file, network, and log analysis logic. These analyzers do not execute submitted files.
+- **Coordinator:** `backend/app/coordinator/` plans/validates bounded specialist work, records task/communication history, and correlates evidence.
+- **Persistence:** `backend/app/models/db_models.py` defines organizations, users, findings/evidence, investigations, tasks, collector state, Gmail state, and related records. `backend/app/database/migrations.py` applies additive startup migrations.
+- **Frontend:** `frontend/src/App.tsx` and `frontend/src/pages/` provide dashboard, agent, investigation, incident, source, settings, report, and platform-owner views.
+
+## Trust boundaries
+
+Live source data must be distinguished from manual submissions and replay/synthetic fixtures. External collection requires explicit credentials/consent. Endpoint collectors require a shared configured token and HTTPS off localhost. Risk results are triage signals; only authorized human review should drive real-world response.
+
+## Deliberate non-goals
+
+ERI does not currently promise full-disk scanning, packet capture, mailbox quarantine, malware detonation, live EDR/firewall containment, or production-scale multi-tenant operations. See [Known Limitations](ERI_KNOWN_LIMITATIONS.md).

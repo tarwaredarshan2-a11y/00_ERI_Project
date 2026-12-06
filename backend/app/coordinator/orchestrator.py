@@ -23,6 +23,7 @@ def orchestrate_event_investigation(
     title: str | None = None,
     indicators: list[SecurityIndicator] | None = None,
     is_synthetic: bool = False,
+    data_origin: str = "MANUAL",
 ) -> dict[str, Any]:
     """Run a dynamic, capability-gated multi-agent investigation from any initial security event."""
     event = SecurityEvent(
@@ -32,6 +33,7 @@ def orchestrate_event_investigation(
         source_id=source_id,
         source_type=source_type,
         is_synthetic=is_synthetic,
+        data_origin="SIMULATED" if is_synthetic else data_origin,
         payload=payload,
         indicators=indicators or [],
     )
@@ -48,6 +50,10 @@ def orchestrate_email_investigation(
     body: str | None = None,
     auth_results_header: str | None = None,
     raw_eml: bytes | None = None,
+    source_id: str = "SRC-EMAIL-ORCH",
+    source_type: str = "email_submission",
+    data_origin: str = "MANUAL",
+    is_synthetic: bool = False,
 ) -> dict[str, Any]:
     """Run dynamic multi-agent investigation starting from an email or .eml payload."""
     payload: dict[str, Any] = {
@@ -69,8 +75,10 @@ def orchestrate_email_investigation(
         organisation_id=organisation_id,
         event_type="email",
         payload=payload,
-        source_id="SRC-EMAIL-ORCH",
-        source_type="email_submission",
+        source_id=source_id,
+        source_type=source_type,
         title=f"Email investigation: {subject or sender or 'raw .eml'}",
         indicators=indicators,
+        data_origin=data_origin,
+        is_synthetic=is_synthetic,
     )

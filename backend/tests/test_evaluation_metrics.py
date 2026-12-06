@@ -28,7 +28,7 @@ from app.api.routes.agents import (  # noqa: E402
 from app.coordinator.correlation import build_correlation_graph  # noqa: E402
 from app.database.seed import seed_database  # noqa: E402
 from app.database.session import Base, SessionLocal, engine  # noqa: E402
-from app.models.db_models import User  # noqa: E402
+from app.models.db_models import Organisation  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -39,6 +39,9 @@ def db():
     Base.metadata.create_all(bind=engine)
     session = SessionLocal()
     seed_database(session)
+    if not session.query(Organisation).filter(Organisation.id == "ORG-001").first():
+        session.add(Organisation(id="ORG-001", name="Test Workspace", domain="test.invalid"))
+        session.commit()
     yield session
     session.close()
     engine.dispose()
@@ -109,11 +112,10 @@ def test_labeled_benchmark_across_four_agents() -> None:
 
 
 def test_collector_heartbeat_ingest_and_graph_isolation(db) -> None:
-    admin = db.query(User).filter(User.email == "admin@eri-sec.local").first()
     hb = collector_heartbeat(
         CollectorHeartbeatRequest(device_id="DEV-TEST-01", hostname="PC-TEST-01", os="Windows 11", ip_address="10.0.0.99"),
         db=db,
-        current_user=admin,
+        organisation_id="ORG-001",
     )
     assert hb["status"] == "online"
 
@@ -125,7 +127,7 @@ def test_collector_heartbeat_ingest_and_graph_isolation(db) -> None:
             network_events=[{"src_ip": "10.0.0.99", "dst_ip": "185.220.101.7", "dst_port": 4444, "domain": "collector-test.xyz"}],
         ),
         db=db,
-        current_user=admin,
+        organisation_id="ORG-001",
     )
     assert len(ing["findings_created"]) == 2
 

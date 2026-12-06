@@ -1,8 +1,34 @@
-# ERI Known Limitations (Release Candidate)
+# ERI Known Limitations and External Requirements
 
-1. **IMAP Live Email Polling (`poll_imap_inbox`):** Requires `IMAP_USER` and `IMAP_PASSWORD` (App Password) in `.env`. Without credentials, it honestly reports `configured_not_authenticated`. Gmail OAuth2 and Microsoft Graph are not implemented.
-2. **Windows `Security` & `Sysmon` Event Logs:** Non-elevated runs query `Application` logs and `Win32_LogicalDisk` (`DriveType=2`) USB drives, reporting `permission_status="limited_non_admin"` when `Security` logs require Administrator privileges.
-3. **Network Visibility Scope:** `netstat -ano` + `Get-DnsClientCache` observe the local host only—not other devices on an external router or phone hotspot unless a gateway/Zeek feed is configured.
-4. **Simulated IP Reputation & JSON PCAP Summary:** `_tool_check_ip_reputation` uses `SIMULATED_BAD_IPS` (no live VirusTotal/AbuseIPDB key configured), and `_tool_analyze_pcap` summarizes supplied JSON flow dicts rather than binary `.pcap` packets.
-5. **Dry-Run Response Actions:** Disruptive containment actions (endpoint isolation, firewall/DNS block) execute in `dry_run=True` mode by default and require explicit RBAC human approval; live EDR/firewall APIs are not connected.
-6. **HTTP Test Suite (`backend/tests/test_eri.py`):** Starlette's `TestClient` `BlockingPortal` hangs under Python 3.14 Windows; live HTTP routes are verified via Uvicorn + `httpx` and all 31 tests across the other 6 pytest suites pass.
+ERI is an academic investigation prototype. Do not deploy it as a production endpoint-protection, anti-malware, SIEM, or SOAR replacement without a separate threat model, security review, hardening, and operational testing.
+
+## Collection and integrations
+
+1. **No whole-device scan.** ERI does not recursively scan every drive, inspect every process, or capture all filesystem/network activity. The folder collector watches configured paths; Downloads monitoring is opt-in.
+2. **Collection needs configuration.** Automatic collection requires the backend to stay running, a valid `ERI_LOCAL_DATA_ORGANISATION_ID`, and an organization that exists. A page or collector status marked “ready” is not proof of new data collection; check timestamps and health.
+3. **Email.** IMAP requires credentials and is read-only. Gmail OAuth requires a Google Cloud OAuth client, explicit user consent, a configured redirect URI, and `GMAIL_TOKEN_ENCRYPTION_KEY`. Gmail behavior has not been validated against a live Google account in this development environment. ERI does not move, delete, or quarantine messages at Gmail/Outlook.
+4. **Windows endpoint logs.** Collection is limited to selected Security/Sysmon event IDs. Security log access and event availability depend on local policy, administrator rights, and Sysmon installation/configuration. Access or query failures should appear as collector health errors; an empty result is not proof the endpoint is clean.
+5. **Network.** Local `netstat`/DNS data is point-in-time host metadata. It is not packet capture, TLS inspection, router monitoring, or visibility into other devices. The Zeek adapter accepts supported text records; a live Zeek sensor must be supplied separately.
+6. **USB and file activity.** USB detection records removable-drive presence, not file reads/writes. Folder monitoring covers configured locations only; it is not kernel-level file movement or filesystem auditing.
+7. **Third-party connectors.** Gmail OAuth and IMAP are distinct optional sources. Microsoft 365, EDR, firewall, threat-intelligence, and similar UI entries are not proof of connected provider APIs; inspect each integration's source-health state and implementation.
+
+## Analysis and response
+
+- Email, file, network, and log analyses are primarily deterministic heuristics/rules. They may miss novel threats or flag benign activity.
+- File analysis is static. ERI does not execute files and does not provide a connected ClamAV scanner or dynamic malware sandbox by default.
+- Network reputation and scenario data may use curated/simulated inputs. No external reputation lookup is implied unless explicitly configured and verified.
+- Correlation is an investigative association, not proof that one event caused another. Risk scores are decision support, not a calibrated probability of compromise.
+- Response actions are proposals/dry-runs; no live endpoint isolation, firewall block, mailbox quarantine, or rollback adapter is included.
+
+## Operations and security
+
+- No default demo login should be used. Bootstrap the platform owner with `PLATFORM_OWNER_EMAIL` and a unique `PLATFORM_OWNER_PASSWORD`.
+- Configure a stable, secret `SECRET_KEY`; the development fallback is generated at process startup and is unsuitable for production.
+- Configure HTTPS for non-local endpoint collectors, protect the shared collector token, and restrict collector network access.
+- Configure SMTP if users need email-delivered OTP or notifications. A local development preview is not delivery.
+- Review role authorization, upload limits, rate limiting, secrets management, database backup/retention, audit integrity, and dependency updates before any production exposure.
+- SQLite is the default development database. Do not assume production-grade concurrency, backup, retention, or PostgreSQL migration behavior without testing.
+
+## Validation boundary
+
+Unit tests and local demo flows use fixtures or synthetic inputs. They cannot establish real Gmail connectivity, full Windows event coverage, live third-party integration, malware detection effectiveness, or production readiness. Document the actual machine, permissions, environment variables, and test results for each demonstration.

@@ -94,6 +94,7 @@ def persist_finding_and_correlate(db: Session, finding: FindingSchema) -> Eviden
         agent_name=finding.agent_name,
         organisation_id=finding.organisation_id,
         source_id=finding.source_id,
+        data_origin=finding.data_origin,
         finding_type=finding.finding_type,
         severity=finding.severity,
         confidence=finding.confidence,
@@ -145,7 +146,14 @@ def persist_finding_and_correlate(db: Session, finding: FindingSchema) -> Eviden
 
         existing_inc_id = next((r.incident_id for r in matched_records if r.incident_id), None)
         if existing_inc_id:
-            inc = db.query(IncidentRecord).filter(IncidentRecord.incident_id == existing_inc_id).first()
+            inc = (
+                db.query(IncidentRecord)
+                .filter(
+                    IncidentRecord.incident_id == existing_inc_id,
+                    IncidentRecord.organisation_id == finding.organisation_id,
+                )
+                .first()
+            )
             if inc:
                 ev_row.incident_id = inc.incident_id
                 agents = set(json.loads(inc.related_agents_json or "[]"))
@@ -221,20 +229,24 @@ def persist_finding_and_correlate(db: Session, finding: FindingSchema) -> Eviden
 
     # Persist observed/inferred EvidenceLinkRecord edges and update investigation conflicts if linked
     if ev_row.incident_id or ev_row.investigation_id:
-        inc_evidence = (
-            db.query(EvidenceRecord)
-            .filter(
-                EvidenceRecord.incident_id == ev_row.incident_id
-                if ev_row.incident_id
-                else EvidenceRecord.investigation_id == ev_row.investigation_id
-            )
-            .all()
+        evidence_query = db.query(EvidenceRecord).filter(
+            EvidenceRecord.organisation_id == ev_row.organisation_id
         )
+        if ev_row.incident_id:
+            evidence_query = evidence_query.filter(EvidenceRecord.incident_id == ev_row.incident_id)
+        else:
+            evidence_query = evidence_query.filter(
+                EvidenceRecord.investigation_id == ev_row.investigation_id
+            )
+        inc_evidence = evidence_query.all()
         analysis = detect_duplicate_and_conflicting_evidence(inc_evidence)
         if ev_row.investigation_id and analysis["conflicts"]:
             inv_row = (
                 db.query(InvestigationRecord)
-                .filter(InvestigationRecord.investigation_id == ev_row.investigation_id)
+                .filter(
+                    InvestigationRecord.investigation_id == ev_row.investigation_id,
+                    InvestigationRecord.organisation_id == ev_row.organisation_id,
+                )
                 .first()
             )
             if inv_row:

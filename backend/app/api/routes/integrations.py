@@ -39,7 +39,11 @@ def list_integrations(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
-    rows = db.query(IntegrationRecord).all()
+    rows = (
+        db.query(IntegrationRecord)
+        .filter(IntegrationRecord.organisation_id == current_user.organisation_id)
+        .all()
+    )
     return [
         {
             "id": r.id,
@@ -59,20 +63,22 @@ def toggle_integration(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    row = db.query(IntegrationRecord).filter(IntegrationRecord.id == integration_id).first()
+    row = (
+        db.query(IntegrationRecord)
+        .filter(
+            IntegrationRecord.id == integration_id,
+            IntegrationRecord.organisation_id == current_user.organisation_id,
+        )
+        .first()
+    )
     if not row:
         raise HTTPException(status_code=404, detail="Integration not found")
-    row.status = "disconnected" if row.status == "connected" else "connected"
-    row.last_sync = datetime.now(timezone.utc) if row.status == "connected" else row.last_sync
-    db.commit()
-    return {
-        "id": row.id,
-        "name": row.name,
-        "category": row.category,
-        "status": row.status,
-        "last_sync": row.last_sync,
-        "permissions": json.loads(row.permissions_json or "[]"),
-    }
+    if current_user.role not in ("admin", "platform_owner"):
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    raise HTTPException(
+        status_code=409,
+        detail="A status toggle does not connect a real provider. Configure the provider-specific OAuth or collector.",
+    )
 
 
 @router.get("/devices")
@@ -189,6 +195,8 @@ def update_settings(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
+    if current_user.role not in ("admin", "platform_owner"):
+        raise HTTPException(status_code=403, detail="Administrator role required")
     org = db.query(Organisation).filter(Organisation.id == current_user.organisation_id).first()
     if not org:
         raise HTTPException(status_code=404, detail="Organisation not found")

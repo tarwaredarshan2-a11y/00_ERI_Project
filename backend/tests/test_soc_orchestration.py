@@ -33,6 +33,7 @@ from app.coordinator.supervisor import InvestigationSupervisor  # noqa: E402
 from app.coordinator.task_validator import TaskValidator  # noqa: E402
 from app.database.migrations import run_migrations  # noqa: E402
 from app.database.seed import seed_database  # noqa: E402
+from app.core.security import hash_password  # noqa: E402
 from app.database.session import SessionLocal, engine  # noqa: E402
 from app.models.db_models import AgentTaskRecord, EvidenceRecord, IncidentRecord, InvestigationRecord, User  # noqa: E402
 from app.schemas.finding import FindingSchema  # noqa: E402
@@ -43,7 +44,23 @@ from app.schemas.soc import AgentTaskProposal, AnalysisStatus, InvestigationStat
 def db():
     run_migrations(engine)
     session = SessionLocal()
-    seed_database(session)
+    seed_database(session, include_replay_data=True)
+    for email, name, role in (
+        ("admin@eri-sec.local", "Test Admin", "admin"),
+        ("analyst@eri-sec.local", "Test Analyst", "analyst"),
+    ):
+        if not session.query(User).filter(User.email == email).first():
+            session.add(
+                User(
+                    email=email,
+                    full_name=name,
+                    password_hash=hash_password("test-user-password"),
+                    role=role,
+                    organisation_id="ORG-001",
+                    is_active=True,
+                )
+            )
+    session.commit()
     try:
         yield session
     finally:
@@ -277,8 +294,8 @@ def test_11_investigation_does_not_close_with_pending_critical_tasks(db) -> None
     assert comp["status"] == InvestigationStatus.INVESTIGATING.value
 
 
-def test_12_and_13_approval_and_verification_reopen(db) -> None:
-    """Scenarios 12 & 13: High-impact action requires admin approval; failed verification reopens incident."""
+def test_12_and_13_approval_and_dry_run_cannot_claim_containment(db) -> None:
+    """High-impact actions require approval; a dry run cannot be recorded as real containment."""
     analyst = db.query(User).filter(User.email == "analyst@eri-sec.local").first()
     admin = db.query(User).filter(User.email == "admin@eri-sec.local").first()
     res = orchestrate_event_investigation(
@@ -305,11 +322,10 @@ def test_12_and_13_approval_and_verification_reopen(db) -> None:
     exec_act = execute_response_action(db, high_act.action_id, admin, dry_run=True)
     assert exec_act.execution_status == "dry_run_completed"
 
-    # Failed verification reopens incident
-    ver_act = verify_response_action(db, high_act.action_id, admin, containment_confirmed=False, details="C2 beacon still active")
-    assert ver_act.verification_status == "verification_failed"
+    with pytest.raises(PermissionError, match="no live response adapter"):
+        verify_response_action(db, high_act.action_id, admin, containment_confirmed=False, details="C2 beacon still active")
     db.refresh(inc)
-    assert inc.status == "reopened"
+    assert inc.status != "resolved"
 
 
 def test_end_to_end_phishing_to_execution_to_c2_to_report(db) -> None:
@@ -366,7 +382,8 @@ def test_end_to_end_phishing_to_execution_to_c2_to_report(db) -> None:
     act = actions[0]
     approve_or_reject_action(db, act.action_id, admin, "approve")
     execute_response_action(db, act.action_id, admin, dry_run=True)
-    verify_response_action(db, act.action_id, admin, containment_confirmed=True, details="Host isolated and domain blocked")
+    with pytest.raises(PermissionError, match="no live response adapter"):
+        verify_response_action(db, act.action_id, admin, containment_confirmed=True, details="Host isolated and domain blocked")
 
     report = build_incident_report(db, inc_id, "ORG-001")
     assert set(report["4_agents_involved"]) >= {"email_security", "file_security", "network_security", "log_analysis"}

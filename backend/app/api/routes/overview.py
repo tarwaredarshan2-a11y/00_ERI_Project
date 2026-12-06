@@ -6,12 +6,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
 from app.database.session import get_db
 from app.models.db_models import (
-    AgentStatusRecord,
+    AgentTaskRecord,
     EndpointDeviceRecord,
     EvidenceRecord,
     IncidentRecord,
@@ -48,8 +49,74 @@ def get_overview(
         .count()
     )
 
-    agents = db.query(AgentStatusRecord).all()
-    active_agents = sum(1 for a in agents if a.status in ("active", "processing", "idle"))
+    agent_names = {
+        "email_security": "Email Security Agent",
+        "file_security": "File Security Agent",
+        "network_security": "Network Security Agent",
+        "log_analysis": "Log Analysis Agent",
+    }
+    agents: list[dict[str, Any]] = []
+    for agent_name, display_name in agent_names.items():
+        latest_task = (
+            db.query(AgentTaskRecord)
+            .filter(
+                AgentTaskRecord.organisation_id == org_id,
+                AgentTaskRecord.agent_name == agent_name,
+            )
+            .order_by(AgentTaskRecord.created_at.desc())
+            .first()
+        )
+        completed_count = (
+            db.query(AgentTaskRecord)
+            .filter(
+                AgentTaskRecord.organisation_id == org_id,
+                AgentTaskRecord.agent_name == agent_name,
+                AgentTaskRecord.status == "completed",
+            )
+            .count()
+        )
+        failed_count = (
+            db.query(AgentTaskRecord)
+            .filter(
+                AgentTaskRecord.organisation_id == org_id,
+                AgentTaskRecord.agent_name == agent_name,
+                AgentTaskRecord.status.in_(("failed", "timeout")),
+            )
+            .count()
+        )
+        average_duration = (
+            db.query(func.avg(AgentTaskRecord.duration_ms))
+            .filter(
+                AgentTaskRecord.organisation_id == org_id,
+                AgentTaskRecord.agent_name == agent_name,
+                AgentTaskRecord.status == "completed",
+            )
+            .scalar()
+        )
+        state = "idle"
+        if latest_task:
+            state = {
+                "pending": "queued",
+                "running": "running",
+                "failed": "failed",
+                "timeout": "failed",
+            }.get(latest_task.status, "observed")
+        agents.append(
+            {
+                "agent_name": agent_name,
+                "display_name": display_name,
+                "status": state,
+                "last_heartbeat": (
+                    (latest_task.completed_at or latest_task.created_at)
+                    if latest_task
+                    else None
+                ),
+                "tasks_completed": completed_count,
+                "failed_tasks": failed_count,
+                "avg_processing_ms": round(average_duration) if average_duration is not None else None,
+            }
+        )
+    active_agents = sum(1 for agent in agents if agent["status"] == "running")
 
     devices = db.query(EndpointDeviceRecord).filter(EndpointDeviceRecord.organisation_id == org_id).all()
     online_devices = sum(1 for d in devices if d.status == "online")
@@ -77,19 +144,6 @@ def get_overview(
         label = bucket_end.strftime("%H:%M") if window == "24h" else bucket_end.strftime("%d %b")
         activity_series.append({"label": label, "incidents": inc_count, "findings": ev_count})
 
-    agent_health = [
-        {
-            "agent_name": a.agent_name,
-            "display_name": a.display_name,
-            "status": a.status,
-            "last_heartbeat": a.last_heartbeat,
-            "tasks_completed": a.tasks_completed,
-            "failed_tasks": a.failed_tasks,
-            "avg_processing_ms": a.avg_processing_ms,
-        }
-        for a in agents
-    ]
-
     recent_incidents = [
         {
             "incident_id": i.incident_id,
@@ -108,11 +162,11 @@ def get_overview(
             "high_priority_open": high_priority_open,
             "critical_findings": critical_findings,
             "active_agents": active_agents,
-            "total_agents": len(agents),
+            "total_agents": len(agent_names),
             "monitored_endpoints": len(devices),
             "online_endpoints": online_devices,
         },
         "activity_series": activity_series,
-        "agent_health": agent_health,
+        "agent_health": agents,
         "recent_incidents": recent_incidents,
     }

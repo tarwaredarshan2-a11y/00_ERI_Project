@@ -20,6 +20,7 @@ import type { OverviewData } from "../types/eri";
 
 export const Overview: React.FC = () => {
   const [windowFilter, setWindowFilter] = useState<"24h" | "7d" | "30d">("7d");
+  const [originFilter, setOriginFilter] = useState<"ALL" | "LIVE" | "MANUAL" | "RECORDED" | "SIMULATED">("ALL");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -30,11 +31,17 @@ export const Overview: React.FC = () => {
   });
 
   const { data: liveEvents = [] } = useQuery({
-    queryKey: ["overview-live-events"],
+    queryKey: ["overview-live-events", originFilter],
     queryFn: () =>
-      apiFetch<{ finding_id: string; agent_name: string; source_id: string; title: string; severity: string; observed_at: string }[]>(
-        "/api/evidence"
-      ),
+      apiFetch<{
+        finding_id: string;
+        agent_name: string;
+        source_id: string;
+        data_origin: string;
+        title: string;
+        severity: string;
+        observed_at: string;
+      }[]>(`/api/evidence${originFilter === "ALL" ? "" : `?data_origin=${originFilter}`}`),
     refetchInterval: 15000,
   });
 
@@ -54,11 +61,7 @@ export const Overview: React.FC = () => {
     >
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2 text-[12px] text-eri-secondary">
-          <span className="inline-block w-2 h-2 rounded-full bg-[#22C55E]" />
-          <span>System status: <strong className="text-eri-text">Monitoring</strong></span>
-          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-eri-surface border border-eri-border text-[#38BDF8]">
-            LIVE DATA
-          </span>
+          <span className="text-eri-muted">Agent activity and source health below reflect persisted backend records.</span>
         </div>
         <button
           onClick={() => replayMutation.mutate()}
@@ -96,13 +99,13 @@ export const Overview: React.FC = () => {
 
         <Card className="h-[116px] flex flex-col justify-between">
           <div className="flex items-center justify-between text-[13px] text-eri-secondary">
-            <span>Connected agents</span>
+            <span>Agents with recorded tasks</span>
             <Cpu className="w-4 h-4 text-eri-blue" />
           </div>
           <div className="text-[30px] font-bold leading-[36px] text-eri-text">
             {isLoading ? "—" : `${kpis?.active_agents ?? 0}/${kpis?.total_agents ?? 4}`}
           </div>
-          <div className="text-[12px] text-[#22C55E]">All agents reporting</div>
+          <div className="text-[12px] text-eri-muted">Task history, not host-process health</div>
         </Card>
 
         <Card className="h-[116px] flex flex-col justify-between">
@@ -211,7 +214,7 @@ export const Overview: React.FC = () => {
                       </span>
                     </div>
                     <div className="text-[11px] text-eri-muted mt-0.5">
-                      {a.tasks_completed} tasks · {a.avg_processing_ms} ms avg
+                      {a.tasks_completed} tasks · {a.avg_processing_ms == null ? "—" : `${a.avg_processing_ms} ms avg`}
                     </div>
                   </div>
                   <StatusBadge status={a.status} />
@@ -284,7 +287,24 @@ export const Overview: React.FC = () => {
       {/* Row 4: Live Event Stream */}
       <Card>
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-[16px] font-semibold text-eri-text">Live Event Stream</h2>
+          <div>
+            <h2 className="text-[16px] font-semibold text-eri-text">Recent Evidence</h2>
+            <p className="text-[12px] text-eri-secondary">Filter by evidence provenance; only LIVE represents active-source telemetry.</p>
+          </div>
+          <select
+            value={originFilter}
+            onChange={(event) => setOriginFilter(event.target.value as typeof originFilter)}
+            className="rounded border border-eri-border bg-eri-surface px-2 py-1 text-xs text-eri-text"
+            aria-label="Filter evidence by provenance"
+          >
+            <option value="ALL">All provenance</option>
+            <option value="LIVE">LIVE</option>
+            <option value="MANUAL">MANUAL</option>
+            <option value="RECORDED">RECORDED</option>
+            <option value="SIMULATED">SIMULATED</option>
+          </select>
+        </div>
+        <div className="flex justify-end mb-3">
           <Link
             to="/agent-network"
             className="inline-flex items-center gap-1 text-[13px] font-semibold text-eri-blue hover:underline"
@@ -295,7 +315,7 @@ export const Overview: React.FC = () => {
         </div>
         {liveEvents.length === 0 ? (
           <p className="text-[12px] text-eri-secondary">
-            No live events ingested yet. Drop a file into <code>ERI-Monitored/</code> or run a live collector.
+            No evidence matches this provenance filter.
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -304,6 +324,7 @@ export const Overview: React.FC = () => {
                 <tr className="bg-eri-surface border-b border-eri-border text-[12px] font-semibold text-eri-secondary">
                   <th className="py-2 px-3">Timestamp</th>
                   <th className="py-2 px-3">Source</th>
+                  <th className="py-2 px-3">Provenance</th>
                   <th className="py-2 px-3">Event</th>
                   <th className="py-2 px-3">Severity</th>
                 </tr>
@@ -315,6 +336,7 @@ export const Overview: React.FC = () => {
                       {formatUtcTimestamp(ev.observed_at)}
                     </td>
                     <td className="px-3 font-mono text-eri-muted">{ev.source_id}</td>
+                    <td className="px-3 font-mono text-eri-secondary">{ev.data_origin}</td>
                     <td className="px-3 text-eri-text">{ev.title}</td>
                     <td className="px-3">
                       <SeverityBadge severity={ev.severity} />

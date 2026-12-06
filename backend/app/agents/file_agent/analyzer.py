@@ -87,8 +87,8 @@ def analyze_file(
                     yara_matches.append({"rule": "Archive_Decompression_Limit_Exceeded", "severity": "high"})
                 for info in zf.infolist()[:30]:
                     archive_entries.append(info.filename)
-        except Exception:
-            pass
+        except zipfile.BadZipFile:
+            yara_matches.append({"rule": "Malformed_Zip_Archive", "severity": "high"})
 
     indicators: list[str] = []
     if ext_mismatch:

@@ -17,6 +17,9 @@ export const RequestAccess: React.FC = () => {
   const [organisationId, setOrganisationId] = useState("ORG-001");
   const [requestedOrgName, setRequestedOrgName] = useState("");
   const [requestedOrgDomain, setRequestedOrgDomain] = useState("");
+  const [requestedOrgDescription, setRequestedOrgDescription] = useState("");
+  const [intendedUse, setIntendedUse] = useState("");
+  const [teamSize, setTeamSize] = useState("");
   const [department, setDepartment] = useState("Security Operations");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -58,8 +61,8 @@ export const RequestAccess: React.FC = () => {
       setError("Please enter your full name.");
       return;
     }
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+    if (password.length < 12) {
+      setError("Password must be at least 12 characters.");
       return;
     }
 
@@ -73,6 +76,9 @@ export const RequestAccess: React.FC = () => {
           organisation_id: requestType === "join_org" ? organisationId : null,
           requested_org_name: requestType === "create_org" ? requestedOrgName : null,
           requested_org_domain: requestType === "create_org" ? requestedOrgDomain : null,
+          requested_org_description: requestType === "create_org" ? requestedOrgDescription : "",
+          intended_use: requestType === "create_org" ? intendedUse : "",
+          team_size: requestType === "create_org" && teamSize ? Number(teamSize) : null,
           department,
           full_name: fullName.trim(),
           email: trimmedEmail,
@@ -151,7 +157,7 @@ export const RequestAccess: React.FC = () => {
             <div className="font-semibold text-eri-text">How approval works</div>
             <ul className="list-disc pl-4 space-y-1">
               <li>Join requests are reviewed by your organisation&apos;s administrator.</li>
-              <li>New organisation requests are reviewed by the platform administrator.</li>
+              <li>New organisation requests are reviewed by the platform owner after email verification.</li>
               <li>You can sign in as soon as your request is approved.</li>
             </ul>
           </div>
@@ -261,6 +267,7 @@ export const RequestAccess: React.FC = () => {
                     <select
                       value={organisationId}
                       onChange={(e) => setOrganisationId(e.target.value)}
+                      disabled={orgs.length === 0}
                       className="w-full h-[42px] px-3 rounded-[6px] bg-eri-input border border-eri-border text-[14px] text-eri-text focus:outline-none focus:border-eri-blue"
                     >
                       {orgs.map((o) => (
@@ -269,9 +276,15 @@ export const RequestAccess: React.FC = () => {
                         </option>
                       ))}
                     </select>
+                    {orgs.length === 0 && (
+                      <p className="mt-1 text-xs text-eri-muted">
+                        No approved workspaces are available yet. Submit a new-organisation request instead.
+                      </p>
+                    )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[12px] font-semibold text-eri-secondary mb-1.5">
                         Organisation Name
@@ -297,6 +310,47 @@ export const RequestAccess: React.FC = () => {
                         placeholder="e.g. finserve.com"
                         className="w-full h-[42px] px-3 rounded-[6px] bg-eri-input border border-eri-border text-[14px] text-eri-text focus:outline-none focus:border-eri-blue"
                       />
+                    </div>
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-semibold text-eri-secondary mb-1.5">
+                        Organisation description
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={requestedOrgDescription}
+                        onChange={(e) => setRequestedOrgDescription(e.target.value)}
+                        placeholder="What organisation or team is requesting a workspace?"
+                        className="w-full p-3 rounded-[6px] bg-eri-input border border-eri-border text-[14px] text-eri-text focus:outline-none focus:border-eri-blue"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[12px] font-semibold text-eri-secondary mb-1.5">
+                          Intended use
+                        </label>
+                        <input
+                          type="text"
+                          value={intendedUse}
+                          onChange={(e) => setIntendedUse(e.target.value)}
+                          placeholder="e.g. supervised internal security monitoring"
+                          className="w-full h-[42px] px-3 rounded-[6px] bg-eri-input border border-eri-border text-[14px] text-eri-text focus:outline-none focus:border-eri-blue"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[12px] font-semibold text-eri-secondary mb-1.5">
+                          Team size
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={10000}
+                          value={teamSize}
+                          onChange={(e) => setTeamSize(e.target.value)}
+                          placeholder="Approximate number of users"
+                          className="w-full h-[42px] px-3 rounded-[6px] bg-eri-input border border-eri-border text-[14px] text-eri-text focus:outline-none focus:border-eri-blue"
+                        />
+                      </div>
                     </div>
                   </div>
                 )}
@@ -346,13 +400,13 @@ export const RequestAccess: React.FC = () => {
 
                 <div>
                   <label className="block text-[12px] font-semibold text-eri-secondary mb-1.5">
-                    Password (min 8 characters)
+                    Password (min 12 characters)
                   </label>
                   <div className="relative">
                     <input
                       type={showPassword ? "text" : "password"}
                       required
-                      minLength={8}
+                      minLength={12}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Create a strong password"
@@ -388,7 +442,11 @@ export const RequestAccess: React.FC = () => {
                   </div>
                 )}
 
-                <Button type="submit" disabled={loading} className="w-full h-[44px]">
+                <Button
+                  type="submit"
+                  disabled={loading || (requestType === "join_org" && orgs.length === 0)}
+                  className="w-full h-[44px]"
+                >
                   {loading ? "Submitting Request..." : "Submit Access Request"}
                 </Button>
               </form>

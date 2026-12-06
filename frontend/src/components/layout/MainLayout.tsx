@@ -43,6 +43,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ title, subtitle, childre
         openIncidentsCount={overview?.kpis.open_incidents ?? 0}
         mobileOpen={mobileOpen}
         onMobileClose={() => setMobileOpen(false)}
+        isPlatformOwner={user?.role === "platform_owner"}
       />
       <div className="flex-1 flex flex-col min-w-0">
         <Topbar

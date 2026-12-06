@@ -13,6 +13,7 @@ class FindingSchema(BaseModel):
     agent_name: str
     organisation_id: str = "ORG-001"
     source_id: str = "SRC-MANUAL"
+    data_origin: str = "MANUAL"
     finding_type: str
     severity: str
     confidence: str

@@ -23,13 +23,15 @@ from app.api.routes.auth import (  # noqa: E402
     update_user_access,
     verify_email_otp,
 )
+from app.core.security import hash_password  # noqa: E402
 from app.api.routes.incidents import get_incident_detail  # noqa: E402
 from app.collectors.local_collectors import get_collector_capabilities, ingest_zeek_lines  # noqa: E402
 from app.coordinator.correlation import build_correlation_graph, explain_incident_correlations  # noqa: E402
 from app.coordinator.orchestrator import MAX_FOLLOWUP_INDICATORS, orchestrate_email_investigation  # noqa: E402
 from app.coordinator.risk import calculate_incident_risk  # noqa: E402
 from app.database.seed import seed_database  # noqa: E402
-from app.database.session import Base, SessionLocal, engine  # noqa: E402
+from app.database.migrations import run_migrations  # noqa: E402
+from app.database.session import SessionLocal, engine  # noqa: E402
 from app.models.db_models import EvidenceRecord, User  # noqa: E402
 from app.schemas.auth import (  # noqa: E402
     AccessDecisionRequest,
@@ -46,9 +48,25 @@ def db():
     db_file = Path("test_core_eri.db")
     if db_file.exists():
         db_file.unlink()
-    Base.metadata.create_all(bind=engine)
+    run_migrations(engine)
     session = SessionLocal()
     seed_database(session, include_replay_data=True)
+    for email, name, role in (
+        ("admin@eri-sec.local", "Test Admin", "admin"),
+        ("analyst@eri-sec.local", "Test Analyst", "analyst"),
+    ):
+        if not session.query(User).filter(User.email == email).first():
+            session.add(
+                User(
+                    email=email,
+                    full_name=name,
+                    password_hash=hash_password("test-user-password"),
+                    role=role,
+                    organisation_id="ORG-001",
+                    is_active=True,
+                )
+            )
+    session.commit()
     yield session
     session.close()
     engine.dispose()
@@ -167,7 +185,12 @@ def test_access_request_approval_flow_direct(db) -> None:
     )
     admin = db.query(User).filter(User.email == "admin@eri-sec.local").first()
     pending = list_access_requests(db=db, current_user=admin)
-    assert any(r.id == req.id and r.status == "pending" for r in pending)
+    assert req.dev_otp_preview
+    assert verify_email_otp(
+        OtpVerifyRequest(request_id=req.id, otp_code=req.dev_otp_preview),
+        db=db,
+    ).email_verified
+    assert any(r.id == req.id and r.status == "pending_approval" for r in pending)
 
     approved = decide_access_request(
         request_id=req.id,

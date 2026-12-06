@@ -27,7 +27,10 @@ def ensure_response_actions_for_incident(db: Session, incident: IncidentRecord) 
     """Create policy-gated ResponseActionRecord items from incident evidence if none exist yet."""
     existing = (
         db.query(ResponseActionRecord)
-        .filter(ResponseActionRecord.incident_id == incident.incident_id)
+        .filter(
+            ResponseActionRecord.incident_id == incident.incident_id,
+            ResponseActionRecord.organisation_id == incident.organisation_id,
+        )
         .all()
     )
     if existing:
@@ -35,7 +38,10 @@ def ensure_response_actions_for_incident(db: Session, incident: IncidentRecord) 
 
     evidence = (
         db.query(EvidenceRecord)
-        .filter(EvidenceRecord.incident_id == incident.incident_id)
+        .filter(
+            EvidenceRecord.incident_id == incident.incident_id,
+            EvidenceRecord.organisation_id == incident.organisation_id,
+        )
         .all()
     )
     agents = {e.agent_name for e in evidence}
@@ -196,10 +202,12 @@ def execute_response_action(
     )
     if not action:
         raise ValueError("Response action not found")
+    if not dry_run:
+        raise PermissionError(
+            "No live response adapter is configured. ERI supports dry-run response recommendations only."
+        )
     if action.approval_required and action.approval_status != "approved":
         raise PermissionError("Action requires explicit human approval before execution.")
-    if not dry_run and action.required_role == "admin" and user.role != "admin":
-        raise PermissionError("Administrator role required for live containment execution.")
 
     now = _utc_now()
     action.dry_run = dry_run
@@ -212,7 +220,14 @@ def execute_response_action(
     action.updated_at = now
 
     if action.investigation_id:
-        inv = db.query(InvestigationRecord).filter(InvestigationRecord.investigation_id == action.investigation_id).first()
+        inv = (
+            db.query(InvestigationRecord)
+            .filter(
+                InvestigationRecord.investigation_id == action.investigation_id,
+                InvestigationRecord.organisation_id == user.organisation_id,
+            )
+            .first()
+        )
         if inv:
             inv.status = InvestigationStatus.VERIFYING.value
             inv.updated_at = now
@@ -250,6 +265,8 @@ def verify_response_action(
     )
     if not action:
         raise ValueError("Response action not found")
+    if action.dry_run or action.execution_status != "executed":
+        raise PermissionError("Containment cannot be verified because no live response adapter executed this action.")
 
     now = _utc_now()
     action.verification_status = "verified_contained" if containment_confirmed else "verification_failed"
@@ -260,7 +277,14 @@ def verify_response_action(
     )
     action.updated_at = now
 
-    inc = db.query(IncidentRecord).filter(IncidentRecord.incident_id == action.incident_id).first()
+    inc = (
+        db.query(IncidentRecord)
+        .filter(
+            IncidentRecord.incident_id == action.incident_id,
+            IncidentRecord.organisation_id == user.organisation_id,
+        )
+        .first()
+    )
     if inc:
         history = json.loads(inc.audit_history_json or "[]")
         if not containment_confirmed:
@@ -288,7 +312,14 @@ def verify_response_action(
         inc.updated_at = now
 
     if action.investigation_id:
-        inv = db.query(InvestigationRecord).filter(InvestigationRecord.investigation_id == action.investigation_id).first()
+        inv = (
+            db.query(InvestigationRecord)
+            .filter(
+                InvestigationRecord.investigation_id == action.investigation_id,
+                InvestigationRecord.organisation_id == user.organisation_id,
+            )
+            .first()
+        )
         if inv:
             inv.status = InvestigationStatus.RESOLVED.value if containment_confirmed else InvestigationStatus.REOPENED.value
             inv.updated_at = now

@@ -2,36 +2,72 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import agents, auth, evidence, incidents, integrations, investigations, overview, responses
+from app.api.routes import agents, auth, evidence, gmail, incidents, integrations, investigations, overview, responses
 from app.collectors.local_collectors import run_all_collectors
 from app.core.config import settings
 from app.database.migrations import run_migrations
 from app.database.seed import seed_database
 from app.database.session import SessionLocal, engine
+from app.integrations.gmail_oauth import poll_connected_gmail_accounts
+from app.models.db_models import Organisation
+
+logger = logging.getLogger(__name__)
 
 
-def _run_collectors_once() -> None:
+def _run_collectors_once(poll_gmail: bool = True) -> None:
     db = SessionLocal()
     try:
-        run_all_collectors(db, "ORG-001")
+        organisation_id = settings.local_data_organisation_id
+        if settings.auto_collector_enabled and organisation_id:
+            organisation = (
+                db.query(Organisation)
+                .filter(Organisation.id == organisation_id)
+                .first()
+            )
+            if organisation:
+                run_all_collectors(db, organisation.id)
+            else:
+                logger.error(
+                    "Local collectors are configured for unknown organisation id %s",
+                    organisation_id,
+                )
+        if (
+            poll_gmail
+            and settings.gmail_client_id
+            and settings.gmail_client_secret
+            and settings.gmail_token_encryption_key
+        ):
+            poll_connected_gmail_accounts(db)
     finally:
         db.close()
 
 
 async def _background_collector_loop() -> None:
     """Periodically run live autonomous collectors in a worker thread without blocking asyncio."""
+    next_gmail_poll = 0.0
     while True:
         try:
-            await asyncio.to_thread(_run_collectors_once)
+            now = time.monotonic()
+            should_poll_gmail = now >= next_gmail_poll
+            await asyncio.to_thread(_run_collectors_once, should_poll_gmail)
+            if should_poll_gmail:
+                next_gmail_poll = now + max(30, settings.gmail_poll_interval_seconds)
         except Exception:
-            pass
-        await asyncio.sleep(max(10, settings.auto_collector_interval_seconds))
+            logger.exception("ERI background collector cycle failed")
+        interval = (
+            settings.auto_collector_interval_seconds
+            if settings.auto_collector_enabled
+            else settings.gmail_poll_interval_seconds
+        )
+        await asyncio.sleep(max(10, interval))
 
 
 @asynccontextmanager
@@ -44,7 +80,12 @@ async def lifespan(_: FastAPI):
         db.close()
 
     task = None
-    if settings.auto_collector_enabled and not os.getenv("PYTEST_CURRENT_TEST"):
+    collectors_enabled = settings.auto_collector_enabled or bool(
+        settings.gmail_client_id
+        and settings.gmail_client_secret
+        and settings.gmail_token_encryption_key
+    )
+    if collectors_enabled and not os.getenv("PYTEST_CURRENT_TEST"):
         task = asyncio.create_task(_background_collector_loop())
     try:
         yield
@@ -73,6 +114,7 @@ app.include_router(incidents.router)
 app.include_router(agents.router)
 app.include_router(evidence.router)
 app.include_router(integrations.router)
+app.include_router(gmail.router)
 app.include_router(investigations.router)
 app.include_router(responses.router)
 

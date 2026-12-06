@@ -1,23 +1,26 @@
-# ERI Live Data Integration & Multi-Agent Upgrade Report (Phase 13)
+# ERI Live Ingestion Implementation Report
 
-## 1. What Was Changed for Live-First Real-World Operation
-- **Live Mode by Default (`ERI_OPERATING_MODE=live`, `ERI_SEED_DEMO_DATA=false`):**
-  - `backend/app/database/seed.py` no longer seeds 30 fake devices, fake agent task counts, or fake incidents (`INC-2026-001..003`) on startup.
-  - Only authentication bootstrap (`ORG-001`, `admin@eri-sec.local`, `analyst@eri-sec.local`), zeroed `AgentStatusRecord` counters, and the **actual local host** (`socket.gethostname()`, real OS, real IP) are registered.
-  - Recorded demo scenarios are separated into `seed_replay_scenario_data(db)` and `POST /api/replay/load` (`RECORDED_DATA`).
-- **Real Local Collectors (`backend/app/collectors/local_collectors.py`):**
-  - **Live File Watcher:** Tracks file creation, modification (`mtime_ns` + SHA-256), deletion, and movement across `collector_inbox/` and `ERI-Monitored/`, routing `.eml` and files through `orchestrate_event_investigation`.
-  - **Live Network, Interface & DNS Collector:** Discovers real local IPv4 interfaces, subnets, and gateways (`NetworkInterfaceRecord`), captures active external TCP connections (`netstat -ano`) and Windows DNS client cache (`Get-DnsClientCache`), and persists `NetworkSessionRecord` (`visibility_scope="local_host_telemetry"`).
-  - **Live Windows Event Log & USB Collector:** Reads Windows Application Event Logs, checks `Security` log permission honestly (`limited_non_admin` vs `ok`), and detects removable USB drives (`Win32_LogicalDisk DriveType=2`).
-  - **Read-Only IMAP Poller:** Uses `BODY.PEEK[]` and `readonly=True` when `IMAP_USER`/`IMAP_PASSWORD` are configured in `.env`.
-- **Persisted Collector Health & Live Feed:**
-  - `CollectorHealthRecord` tracks `configured`, `authenticated`, `running`, `health_state` (`connected_collecting`, `connected_no_new_events`, `configured_not_authenticated`, `permission_denied`, `source_unavailable`, `unsupported_capability`), `permission_status`, `last_heartbeat`, `last_success`, `last_error`, and `events_collected_total`.
-  - `GET /api/sources/health`, `GET /api/networks`, and `WS /ws/live` expose real backend state.
+This report summarizes the current code paths and the configuration required to use them. It is not a claim that external accounts or production endpoints have been tested.
 
-## 2. Verified Live & Orchestration Tests
-- `test_core_logic.py` (7/7), `test_evaluation_metrics.py` (3/3), `test_soc_orchestration.py` (10/10), `test_coordinated_intelligence.py` (3/3), and `test_live_collectors.py` (4/4).
+## Live-first startup and provenance
 
-## 3. Honest External Dependencies & OS Limits
-- **IMAP Live Mail:** Requires `IMAP_USER` and `IMAP_PASSWORD` (App Password) in `.env`.
-- **Windows Security / Sysmon Logs:** Full process-creation Event ID `4688` / Sysmon Event ID `1` requires Administrator elevation; non-elevated runs report `limited_non_admin` honestly.
-- **Network Visibility Scope:** `netstat` + `Get-DnsClientCache` observe the local host only—not other devices on an external router or mobile hotspot unless a gateway/Zeek/PCAP feed is configured.
+- Demo data is opt-in through `ERI_SEED_DEMO_DATA`; a new installation does not receive a built-in administrator password.
+- Configure `PLATFORM_OWNER_EMAIL` and `PLATFORM_OWNER_PASSWORD` to create the platform owner. The owner workspace is separate from organization workspaces.
+- Configure `ERI_LOCAL_DATA_ORGANISATION_ID` to an existing organization before local telemetry is assigned to it.
+- Findings distinguish live, manual, recorded, and simulated sources. Replay data is loaded only through an explicit replay path.
+
+## Collection paths
+
+- The background collector loop runs independently from request handling and collects configured folder, network, Windows, and mailbox sources.
+- `.eml` files can enter through configured folders or a configured mailbox. The Email Agent extracts attachments and the Coordinator can pass those bytes to the File Agent; later Network/Log tasks depend on findings and available telemetry.
+- The standalone endpoint collector authenticates with `ERI_COLLECTOR_TOKEN`, reports heartbeat and permission/collection status, sends selected Windows events and TCP metadata, and buffers batches locally when the server is unreachable.
+- Persisted event keys now support repeated-batch deduplication for endpoint log/network events. A separate collector health record reports source state and errors.
+- Gmail OAuth uses a read-only scope, encrypted tokens, an OAuth state, a bounded poll, and stored cursor/message metadata. Real Google OAuth must still be configured and exercised by the operator.
+
+## Operator requirements
+
+Set secrets in the root `.env`; do not commit them. Configure an existing tenant ID, collection folders, optional IMAP credentials, Google OAuth values, and SMTP only when those sources are intended. Run the endpoint collector on each authorized machine and use HTTPS outside localhost.
+
+## Verification
+
+Run the backend compile/test commands and frontend build shown in the root [README](../README.md). Their results are checkout- and environment-specific. The current report does not claim a live Google account, production EDR, or broad device/network scan has been tested.
