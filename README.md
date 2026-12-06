@@ -8,7 +8,11 @@
 
 **ERI (Evidence-Based Risk Intelligence)** — A local, 4-agent cybersecurity triage and investigation platform that correlates **Email**, **File**, **Network**, and **Endpoint Log** evidence into explainable, risk-scored incident reports.
 
-> **Presentation & Viva Docs:** See [DEMO_AND_PRESENTATION_STEPS.md](DEMO_AND_PRESENTATION_STEPS.md) for the step-by-step live demo & speaker script, [VIVA_AND_PRESENTATION_GUIDE.md](VIVA_AND_PRESENTATION_GUIDE.md) for the technical deep-dive and viva Q&A, and [docs/OPERATIONAL_MODEL.md](docs/OPERATIONAL_MODEL.md) for the real-world operational model.
+> **Presentation, Viva & Release Docs:**  
+> - [DEMO_AND_PRESENTATION_STEPS.md](DEMO_AND_PRESENTATION_STEPS.md) — Step-by-step live demo & speaker script  
+> - [VIVA_AND_PRESENTATION_GUIDE.md](VIVA_AND_PRESENTATION_GUIDE.md) — Technical deep-dive & viva Q&A  
+> - [docs/ERI_FINAL_ARCHITECTURE.md](docs/ERI_FINAL_ARCHITECTURE.md) · [docs/ERI_FEATURE_INVENTORY.md](docs/ERI_FEATURE_INVENTORY.md) · [docs/ERI_DEMO_RUNBOOK.md](docs/ERI_DEMO_RUNBOOK.md) · [docs/ERI_KNOWN_LIMITATIONS.md](docs/ERI_KNOWN_LIMITATIONS.md) · [docs/ERI_RELEASE_CHECKLIST.md](docs/ERI_RELEASE_CHECKLIST.md)  
+> - [docs/OPERATIONAL_MODEL.md](docs/OPERATIONAL_MODEL.md) · [docs/LIVE_DATA_IMPLEMENTATION_REPORT.md](docs/LIVE_DATA_IMPLEMENTATION_REPORT.md)
 
 ---
 
