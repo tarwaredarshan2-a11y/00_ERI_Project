@@ -20,6 +20,7 @@ def analyze_log_events(
     """Analyze endpoint authentication and process events using Sigma-style rules."""
     now = datetime.now(timezone.utc)
     detections: list[str] = []
+    usb_notes: list[str] = []
     users: list[str] = []
     devices: list[str] = []
     ips: list[str] = []
@@ -71,6 +72,9 @@ def analyze_log_events(
             detections.append("Privilege-change or administrative group modification observed")
             bump("medium")
 
+        if event_type == "usb_removable_drive_present" and cmdline:
+            usb_notes.append(cmdline)
+
     if saw_success_after_fail:
         detections.append(f"Temporal sequence: {failed_count} failed auth attempts followed by successful login")
         bump("high")
@@ -81,20 +85,27 @@ def analyze_log_events(
     finding_id = f"L-{uuid.uuid4().hex[:6].upper()}"
     evidence_id = f"EVID-{uuid.uuid4().hex[:6].upper()}"
 
+    summary_parts = list(dict.fromkeys(detections + usb_notes))
+    summary_text = (
+        "; ".join(summary_parts)
+        if summary_parts
+        else "No suspicious authentication or process sequences detected."
+    )
+
     finding = FindingSchema(
         finding_id=finding_id,
         evidence_id=evidence_id,
         agent_name="log_analysis",
         organisation_id=organisation_id,
         source_id=source_id,
-        finding_type="suspicious_endpoint_sequence" if detections else "endpoint_logs_inspected",
+        finding_type="suspicious_endpoint_sequence" if detections else ("usb_device_observed" if usb_notes else "endpoint_logs_inspected"),
         severity=max_sev,
         confidence="high" if detections else "medium",
         confidence_method="sigma_and_temporal_sequence_rules",
         event_time=now,
         observed_at=now,
         title=f"Log analysis: {len(events)} endpoint event(s)",
-        summary="; ".join(dict.fromkeys(detections)) if detections else "No suspicious authentication or process sequences detected.",
+        summary=summary_text,
         raw_excerpt=f"Events={len(events)} Users={users[:3]} Devices={devices[:3]} FailedAuth={failed_count}",
         entities={
             "user": users[0] if users else None,
