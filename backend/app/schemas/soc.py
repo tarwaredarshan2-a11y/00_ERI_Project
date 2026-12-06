@@ -44,7 +44,7 @@ class SecurityIndicator(BaseModel):
 class SecurityEvent(BaseModel):
     event_id: str
     investigation_id: str | None = None
-    organisation_id: str = "ORG-001"
+    organisation_id: str
     event_type: str  # email | file | network | endpoint_log | auth | threat_intel
     source_id: str = "SRC-MANUAL"
     source_type: str = "manual_submission"
@@ -144,7 +144,7 @@ class ResponseAction(BaseModel):
 
 class AuditEvent(BaseModel):
     audit_id: str
-    organisation_id: str = "ORG-001"
+    organisation_id: str
     investigation_id: str | None = None
     incident_id: str | None = None
     actor: str

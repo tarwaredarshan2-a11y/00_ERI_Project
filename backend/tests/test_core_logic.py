@@ -81,6 +81,7 @@ def test_email_auth_distinguishes_reported_vs_independent() -> None:
         subject="URGENT wire transfer",
         body="Click https://evil-auth-test.xyz/login",
         auth_results_header="spf=fail dkim=fail dmarc=fail",
+        organisation_id="ORG-001",
     )
     details = res["email_details"]
     assert details["reported_auth_results"]["spf"] == "Fail"
@@ -106,7 +107,8 @@ def test_network_7step_investigation_and_mitre_context() -> None:
                 "domain": "c2-beacon-test.xyz",
                 "bytes_out": 2048,
             }
-        ]
+        ],
+        organisation_id="ORG-001",
     )
     assert len(res["investigation_trace"]) <= MAX_STEPS
     assert res["soc_report"]["affected_host"] == "192.168.1.24"

@@ -16,7 +16,7 @@ ERI is an academic investigation prototype. Do not deploy it as a production end
 
 - Email, file, network, and log analyses are primarily deterministic heuristics/rules. They may miss novel threats or flag benign activity.
 - File analysis is static. ERI does not execute files and does not provide a connected ClamAV scanner or dynamic malware sandbox by default.
-- Network reputation and scenario data may use curated/simulated inputs. No external reputation lookup is implied unless explicitly configured and verified.
+- IP reputation is not assessed in this build because no live provider is configured. Recorded scenario data is synthetic and must not be presented as live telemetry.
 - Correlation is an investigative association, not proof that one event caused another. Risk scores are decision support, not a calibrated probability of compromise.
 - Response actions are proposals/dry-runs; no live endpoint isolation, firewall block, mailbox quarantine, or rollback adapter is included.
 

@@ -11,7 +11,7 @@ class FindingSchema(BaseModel):
     finding_id: str
     evidence_id: str
     agent_name: str
-    organisation_id: str = "ORG-001"
+    organisation_id: str
     source_id: str = "SRC-MANUAL"
     data_origin: str = "MANUAL"
     finding_type: str

@@ -69,7 +69,11 @@ def test_labeled_benchmark_across_four_agents() -> None:
         (False, {"sender": "noreply@github.com", "subject": "Pull request merged", "body": "PR #42 was merged into main.", "auth_results_header": "spf=pass dkim=pass dmarc=pass"}),
         (False, {"sender": "alerts@university.edu", "subject": "Lab schedule", "body": "Friday lab is in Room 204.", "auth_results_header": "spf=pass dkim=pass dmarc=pass"}),
     ]
-    e_pred = [analyze_email(**c[1])["finding"].severity in {"medium", "high", "critical"} for c in email_cases]
+    e_pred = [
+        analyze_email(**c[1], organisation_id="ORG-001")["finding"].severity
+        in {"medium", "high", "critical"}
+        for c in email_cases
+    ]
     e_metrics = _metrics([c[0] for c in email_cases], e_pred)
     assert e_metrics["f1"] == 1.0
 
@@ -83,7 +87,11 @@ def test_labeled_benchmark_across_four_agents() -> None:
         (False, "notes.txt", b"Meeting notes for Tuesday standup."),
         (False, "docs.zip", buf.getvalue()),
     ]
-    f_pred = [analyze_file(fn, data)["finding"].severity in {"medium", "high", "critical"} for _, fn, data in file_cases]
+    f_pred = [
+        analyze_file(fn, data, organisation_id="ORG-001")["finding"].severity
+        in {"medium", "high", "critical"}
+        for _, fn, data in file_cases
+    ]
     f_metrics = _metrics([c[0] for c in file_cases], f_pred)
     assert f_metrics["f1"] == 1.0
 
@@ -94,7 +102,11 @@ def test_labeled_benchmark_across_four_agents() -> None:
         (False, [{"src_ip": "10.0.0.5", "dst_ip": "140.82.121.4", "dst_port": 443, "domain": "github.com"}]),
         (False, [{"src_ip": "10.0.0.8", "dst_ip": "1.1.1.1", "dst_port": 443, "domain": "cloudflare.com"}]),
     ]
-    n_pred = [analyze_network_events(ev)["finding"].severity in {"medium", "high", "critical"} for _, ev in net_cases]
+    n_pred = [
+        analyze_network_events(ev, organisation_id="ORG-001")["finding"].severity
+        in {"medium", "high", "critical"}
+        for _, ev in net_cases
+    ]
     n_metrics = _metrics([c[0] for c in net_cases], n_pred)
     assert n_metrics["f1"] == 1.0
 
@@ -105,7 +117,11 @@ def test_labeled_benchmark_across_four_agents() -> None:
         (False, [{"user": "u1", "device": "PC-1", "parent_process": "explorer.exe", "process": "notepad.exe", "command_line": "notepad.exe notes.txt"}]),
         (False, [{"user": "u3", "device": "PC-3", "event_type": "auth_success", "process": "chrome.exe"}]),
     ]
-    l_pred = [analyze_log_events(ev)["finding"].severity in {"medium", "high", "critical"} for _, ev in log_cases]
+    l_pred = [
+        analyze_log_events(ev, organisation_id="ORG-001")["finding"].severity
+        in {"medium", "high", "critical"}
+        for _, ev in log_cases
+    ]
     l_metrics = _metrics([c[0] for c in log_cases], l_pred)
     assert l_metrics["f1"] == 1.0
     print(f"\n[EVAL] Email={e_metrics} File={f_metrics} Network={n_metrics} Log={l_metrics}")

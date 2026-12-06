@@ -138,6 +138,7 @@ def seed_replay_scenario_data(db: Session) -> dict[str, int]:
                 user_email=f"employee-{i:02d}@acme-sme.local",
                 status="offline" if i in (14, 27) else "online",
                 last_seen=now - timedelta(hours=6 if i in (14, 27) else 0, minutes=i),
+                organisation_id="ORG-001",
             )
         )
     db.add_all(devices)
@@ -152,6 +153,7 @@ def seed_replay_scenario_data(db: Session) -> dict[str, int]:
                 status="disconnected",
                 last_sync=None,
                 permissions_json=json.dumps(["Mail.Read", "SecurityEvents.Read.All"]),
+                organisation_id="ORG-001",
             ),
             IntegrationRecord(
                 id="INT-GMAIL",
@@ -160,6 +162,7 @@ def seed_replay_scenario_data(db: Session) -> dict[str, int]:
                 status="disconnected",
                 last_sync=None,
                 permissions_json=json.dumps(["gmail.readonly"]),
+                organisation_id="ORG-001",
             ),
             IntegrationRecord(
                 id="INT-ZEEK",
@@ -168,6 +171,7 @@ def seed_replay_scenario_data(db: Session) -> dict[str, int]:
                 status="recorded_demo",
                 last_sync=now - timedelta(minutes=4),
                 permissions_json=json.dumps(["conn.log", "dns.log", "http.log"]),
+                organisation_id="ORG-001",
             ),
             IntegrationRecord(
                 id="INT-SYSMON",
@@ -176,6 +180,7 @@ def seed_replay_scenario_data(db: Session) -> dict[str, int]:
                 status="recorded_demo",
                 last_sync=now - timedelta(minutes=2),
                 permissions_json=json.dumps(["EventID 1, 3, 11, 22"]),
+                organisation_id="ORG-001",
             ),
             IntegrationRecord(
                 id="INT-AUDITD",
@@ -184,6 +189,7 @@ def seed_replay_scenario_data(db: Session) -> dict[str, int]:
                 status="recorded_demo",
                 last_sync=now - timedelta(minutes=6),
                 permissions_json=json.dumps(["EXECVE", "USER_AUTH"]),
+                organisation_id="ORG-001",
             ),
             IntegrationRecord(
                 id="INT-WAZUH",
@@ -192,6 +198,7 @@ def seed_replay_scenario_data(db: Session) -> dict[str, int]:
                 status="disconnected",
                 last_sync=None,
                 permissions_json=json.dumps(["alerts.read"]),
+                organisation_id="ORG-001",
             ),
             IntegrationRecord(
                 id="INT-TI",
@@ -200,6 +207,7 @@ def seed_replay_scenario_data(db: Session) -> dict[str, int]:
                 status="disconnected",
                 last_sync=None,
                 permissions_json=json.dumps(["hash_lookup", "domain_reputation"]),
+                organisation_id="ORG-001",
             ),
         ]
     )

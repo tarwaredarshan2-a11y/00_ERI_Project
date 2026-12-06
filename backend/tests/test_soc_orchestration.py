@@ -1,9 +1,11 @@
 """Comprehensive Mini-SOC Multi-Agent Orchestration, Safeguards, Approval, and E2E Tests."""
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
+import uuid
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///./test_core_eri.db")
 
 from app.agents.base import AgentCapability, AgentContext, AgentExecutionResult, BaseAgent  # noqa: E402
 from app.agents.registry import AgentCapabilityRegistry, AgentRegistry, build_default_registry  # noqa: E402
+from app.agents.network_agent.analyzer import analyze_network_events  # noqa: E402
 from app.coordinator.completion_engine import CompletionEngine  # noqa: E402
 from app.coordinator.correlation import detect_duplicate_and_conflicting_evidence, persist_finding_and_correlate  # noqa: E402
 from app.coordinator.orchestrator import orchestrate_email_investigation, orchestrate_event_investigation  # noqa: E402
@@ -92,6 +95,76 @@ def test_1_2_3_email_proposes_file_and_network_and_correlates(db) -> None:
     ev_rows = db.query(EvidenceRecord).filter(EvidenceRecord.investigation_id == res["investigation_id"]).all()
     assert len({e.agent_name for e in ev_rows}) >= 3
     assert all(e.evidence_id and e.source_id and e.method for e in ev_rows)
+
+    network_tasks = (
+        db.query(AgentTaskRecord)
+        .filter(
+            AgentTaskRecord.investigation_id == res["investigation_id"],
+            AgentTaskRecord.agent_name == "network_security",
+        )
+        .all()
+    )
+    assert network_tasks
+    assert all(json.loads(task.payload_json)["events"] == [] for task in network_tasks)
+    investigation = (
+        db.query(InvestigationRecord)
+        .filter(InvestigationRecord.investigation_id == res["investigation_id"])
+        .one()
+    )
+    assert "Related telemetry not observed or not available." in json.loads(
+        investigation.missing_telemetry_json
+    )
+
+
+def test_network_analysis_reports_unconfigured_ip_reputation() -> None:
+    result = analyze_network_events(
+        events=[{"dst_ip": "185.220.101.7", "dst_port": 443}],
+        organisation_id="ORG-001",
+    )
+
+    assert not any("185.220.101.7" in anomaly for anomaly in result["anomalies"])
+    assert any("IP reputation was not assessed" in item for item in result["finding"].limitations)
+
+
+def test_endpoint_domain_without_network_event_is_not_promoted_to_a_flow(db) -> None:
+    res = orchestrate_event_investigation(
+        db=db,
+        organisation_id="ORG-001",
+        event_type="endpoint_log",
+        payload={
+            "events": [
+                {
+                    "event_type": "process_start",
+                    "user": "analyst@example.invalid",
+                    "device": "WS-TEST-01",
+                    "parent_process": "winword.exe",
+                    "process": "powershell.exe",
+                    "command_line": "powershell -EncodedCommand SQBFAFgA",
+                    "domain": "c2-log-test.xyz",
+                }
+            ]
+        },
+    )
+
+    task = (
+        db.query(AgentTaskRecord)
+        .filter(
+            AgentTaskRecord.investigation_id == res["investigation_id"],
+            AgentTaskRecord.agent_name == "network_security",
+        )
+        .one()
+    )
+    payload = json.loads(task.payload_json)
+    assert payload["events"] == []
+    assert payload["domain"] == "c2-log-test.xyz"
+    investigation = (
+        db.query(InvestigationRecord)
+        .filter(InvestigationRecord.investigation_id == res["investigation_id"])
+        .one()
+    )
+    assert "Related telemetry not observed or not available." in json.loads(
+        investigation.missing_telemetry_json
+    )
 
 
 def test_4_network_triggers_endpoint_investigation(db) -> None:
@@ -203,11 +276,25 @@ def test_7_and_8_agent_timeout_and_failure_recorded(db) -> None:
     cap = AgentCapabilityRegistry(reg)
 
     sup_slow = InvestigationSupervisor(db=db, registry=reg, capability_registry=cap, agent_timeout_seconds=0.1, max_retries=0)
-    res_slow = sup_slow.run_investigation(SecurityEvent(event_id=f"EVT-SLOW-{int(time.time()*1000)}", event_type="slow", payload={}))
+    res_slow = sup_slow.run_investigation(
+        SecurityEvent(
+            event_id=f"EVT-SLOW-{int(time.time()*1000)}",
+            organisation_id="ORG-001",
+            event_type="slow",
+            payload={},
+        )
+    )
     assert res_slow["tasks"][0]["status"] == "timeout"
 
     sup_crash = InvestigationSupervisor(db=db, registry=reg, capability_registry=cap, max_retries=0)
-    res_crash = sup_crash.run_investigation(SecurityEvent(event_id=f"EVT-CRASH-{int(time.time()*1000)}", event_type="crash", payload={}))
+    res_crash = sup_crash.run_investigation(
+        SecurityEvent(
+            event_id=f"EVT-CRASH-{int(time.time()*1000)}",
+            organisation_id="ORG-001",
+            event_type="crash",
+            payload={},
+        )
+    )
     assert res_crash["tasks"][0]["status"] == "failed"
 
 
@@ -234,6 +321,7 @@ def test_10_conflicting_findings_remain_visible(db) -> None:
         finding_id=f"F-CH-{uid[-6:]}",
         evidence_id=f"EVID-CH-{uid[-6:]}",
         agent_name="network_security",
+        organisation_id="ORG-001",
         finding_type="network_c2_anomaly",
         severity="high",
         confidence="high",
@@ -249,6 +337,7 @@ def test_10_conflicting_findings_remain_visible(db) -> None:
         finding_id=f"F-CL-{uid[-6:]}",
         evidence_id=f"EVID-CL-{uid[-6:]}",
         agent_name="email_security",
+        organisation_id="ORG-001",
         finding_type="email_inspected",
         severity="informational",
         confidence="medium",
@@ -298,11 +387,21 @@ def test_12_and_13_approval_and_dry_run_cannot_claim_containment(db) -> None:
     """High-impact actions require approval; a dry run cannot be recorded as real containment."""
     analyst = db.query(User).filter(User.email == "analyst@eri-sec.local").first()
     admin = db.query(User).filter(User.email == "admin@eri-sec.local").first()
+    unique = uuid.uuid4().hex[:8]
     res = orchestrate_event_investigation(
         db=db,
         organisation_id="ORG-001",
         event_type="network",
-        payload={"events": [{"src_ip": "10.9.9.9", "dst_ip": "198.51.100.211", "dst_port": 4444, "device": "WS-REOPEN-1"}]},
+        payload={
+            "events": [
+                {
+                    "src_ip": f"10.250.{int(unique[:2], 16) % 254 + 1}.{int(unique[2:4], 16) % 254 + 1}",
+                    "dst_ip": f"198.51.100.{int(unique[4:6], 16) % 254 + 1}",
+                    "dst_port": 4444,
+                    "device": f"WS-REOPEN-{unique}",
+                }
+            ]
+        },
     )
     inc = db.query(IncidentRecord).filter(IncidentRecord.incident_id == res["incident_id"]).first()
 

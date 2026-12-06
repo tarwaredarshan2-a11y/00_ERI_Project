@@ -14,7 +14,6 @@ from app.schemas.finding import FindingSchema
 MAX_STEPS = 7
 SUSPICIOUS_TLDS = {".xyz", ".top", ".tk", ".click", ".zip", ".gq", ".ml"}
 SUSPICIOUS_PORTS = {4444, 5555, 1337, 6667, 31337, 9001}
-SIMULATED_BAD_IPS = {"185.220.101.7", "185.220.101.44", "198.51.100.77", "45.155.205.233"}
 
 MITRE_CONTEXT = {
     "T1046": "MITRE ATT&CK T1046 — Network Service Scanning (port reconnaissance)",
@@ -34,11 +33,19 @@ def _shannon_entropy(text: str) -> float:
 # --- 9 Registered Investigation Tools ---
 
 def _tool_analyze_pcap(events: list[dict[str, Any]]) -> dict[str, Any]:
-    protocols = sorted({str(e.get("protocol") or "TCP/TLS") for e in events})
-    total_bytes = sum(int(e.get("bytes_out") or e.get("bytes_transferred") or 0) for e in events)
+    protocols = sorted({str(e["protocol"]) for e in events if e.get("protocol")})
+    byte_values = []
+    for event in events:
+        value = event.get("bytes_out")
+        if value is None:
+            value = event.get("bytes_transferred")
+        if value is not None:
+            byte_values.append(int(value))
+    protocol_summary = ", ".join(protocols) if protocols else "not supplied"
+    byte_summary = f"{sum(byte_values)}" if byte_values else "not supplied"
     return {
         "tool": "analyze_pcap",
-        "summary": f"Summarised {len(events)} supplied flow record(s) across {protocols}, total_bytes_out={total_bytes}.",
+        "summary": f"Summarised {len(events)} supplied flow record(s); protocols={protocol_summary}, bytes_out={byte_summary}.",
         "note": "Metadata summary of supplied flow records (not a raw packet/PCAP deep-packet parser).",
     }
 
@@ -46,12 +53,21 @@ def _tool_analyze_pcap(events: list[dict[str, Any]]) -> dict[str, Any]:
 def _tool_detect_beaconing(events: list[dict[str, Any]]) -> dict[str, Any]:
     beacon_hits: list[str] = []
     for e in events:
-        conns = int(e.get("connections") or 1)
+        conns = int(e["connections"]) if e.get("connections") is not None else None
         interval = e.get("interval_seconds")
-        jitter = float(e.get("jitter") or 0.15)
+        jitter = float(e["jitter"]) if e.get("jitter") is not None else None
         dst = e.get("dst_ip") or e.get("domain") or "unknown"
-        if conns >= 5 or interval is not None:
-            beacon_hits.append(f"Periodic pattern to {dst} (connections={conns}, interval={interval or '300'}s, jitter={jitter:.2f})")
+        if (conns is not None and conns >= 5) or interval is not None:
+            details = [f"Periodic pattern to {dst}"]
+            if conns is not None:
+                details.append(f"connections={conns}")
+            if interval is not None:
+                details.append(f"interval={interval}s")
+            if jitter is not None:
+                details.append(f"jitter={jitter:.2f}")
+            beacon_hits.append(
+                f"{details[0]} ({', '.join(details[1:])})" if len(details) > 1 else details[0]
+            )
     return {
         "tool": "detect_beaconing",
         "beacon_like": bool(beacon_hits),
@@ -60,15 +76,11 @@ def _tool_detect_beaconing(events: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _tool_check_ip_reputation(events: list[dict[str, Any]]) -> dict[str, Any]:
-    flagged = []
-    for e in events:
-        dst_ip = str(e.get("dst_ip") or e.get("destination_ip") or "")
-        if dst_ip in SIMULATED_BAD_IPS:
-            flagged.append(f"{dst_ip} matched local simulated threat-intel watchlist")
     return {
         "tool": "check_ip_reputation",
-        "flagged_ips": flagged,
-        "note": "Checked against local simulated watchlist (no live external threat-intelligence query).",
+        "flagged_ips": [],
+        "checked": False,
+        "note": "No live threat-intelligence provider is configured; IP reputation was not assessed.",
     }
 
 
@@ -109,7 +121,12 @@ def _tool_analyze_dns(events: list[dict[str, Any]]) -> dict[str, Any]:
 def _tool_search_network_logs(events: list[dict[str, Any]]) -> dict[str, Any]:
     large_transfers = []
     for e in events:
-        bytes_out = int(e.get("bytes_out") or e.get("bytes_transferred") or 0)
+        bytes_value = e.get("bytes_out")
+        if bytes_value is None:
+            bytes_value = e.get("bytes_transferred")
+        if bytes_value is None:
+            continue
+        bytes_out = int(bytes_value)
         dst = str(e.get("dst_ip") or e.get("domain") or "unknown")
         if bytes_out > 50_000_000:
             large_transfers.append(f"Large outbound transfer ({bytes_out:,} bytes) to {dst}")
@@ -159,7 +176,7 @@ def _try_ollama_decision(state_summary: str, available_tools: list[str]) -> str 
 
 def analyze_network_events(
     events: list[dict[str, Any]],
-    organisation_id: str = "ORG-001",
+    organisation_id: str,
     source_id: str = "SRC-NET-INGEST",
 ) -> dict[str, Any]:
     """Run bounded 7-step Perception->Decision->Action->Observation->Reassessment->Finalize investigation."""
@@ -275,7 +292,7 @@ def analyze_network_events(
         event_time=now,
         observed_at=now,
         title=f"Network analysis: {len(events)} flow/DNS event(s)",
-        summary="; ".join(unique_anomalies) if unique_anomalies else "No suspicious DNS or flow anomalies detected.",
+        summary="; ".join(unique_anomalies) if unique_anomalies else "No suspicious patterns detected in the supplied metadata.",
         raw_excerpt=f"Events={len(events)} Domains={domains[:5]} DestIPs={dest_ips[:5]} Mode={mode}",
         entities={
             "ip": dest_ips[0] if dest_ips else (src_ips[0] if src_ips else None),
@@ -284,7 +301,7 @@ def analyze_network_events(
         },
         limitations=[
             "Encrypted TLS payload content not inspected; metadata-only analysis.",
-            "IP reputation uses local simulated watchlist unless connected to external threat intelligence.",
+            "No live threat-intelligence provider configured; IP reputation was not assessed.",
         ],
         method=f"network_7step_investigation_{mode}",
     )

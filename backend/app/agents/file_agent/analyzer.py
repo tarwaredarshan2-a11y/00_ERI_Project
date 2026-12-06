@@ -47,7 +47,7 @@ def _detect_magic(data: bytes) -> tuple[str, set[str]]:
 def analyze_file(
     filename: str,
     content: bytes,
-    organisation_id: str = "ORG-001",
+    organisation_id: str,
     source_id: str = "SRC-FILE-UPLOAD",
 ) -> dict[str, Any]:
     """Quarantine and statically inspect an uploaded file without executing it."""

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
@@ -25,6 +26,11 @@ from app.database.seed import seed_database  # noqa: E402
 from app.database.session import SessionLocal, engine  # noqa: E402
 from app.models.db_models import AuditEventRecord, EvidenceRecord, IncidentRecord, InvestigationRecord  # noqa: E402
 from app.schemas.soc import SecurityEvent  # noqa: E402
+
+
+def test_security_event_requires_explicit_organisation_scope() -> None:
+    with pytest.raises(ValidationError, match="organisation_id"):
+        SecurityEvent(event_id="EVT-NO-ORG", event_type="email", payload={})
 
 
 @pytest.fixture()
@@ -123,7 +129,12 @@ def test_invalid_agent_response_and_unavailable_agent_are_recorded_as_failures(d
     reg.register(BadReturnAgent())
     sup = InvestigationSupervisor(db=db, registry=reg, capability_registry=AgentCapabilityRegistry(reg), max_retries=0)
     res_bad = sup.run_investigation(
-        SecurityEvent(event_id=f"EVT-BAD-{uuid.uuid4().hex[:6]}", event_type="bad_return", payload={})
+        SecurityEvent(
+            event_id=f"EVT-BAD-{uuid.uuid4().hex[:6]}",
+            organisation_id="ORG-001",
+            event_type="bad_return",
+            payload={},
+        )
     )
     assert res_bad["tasks"][0]["status"] == "failed"
     assert "Invalid response" in (res_bad["tasks"][0]["error_message"] or "")
@@ -134,7 +145,12 @@ def test_invalid_agent_response_and_unavailable_agent_are_recorded_as_failures(d
         db=db, registry=empty_reg, capability_registry=AgentCapabilityRegistry(empty_reg), max_retries=0
     )
     res_unavail = sup_empty.run_investigation(
-        SecurityEvent(event_id=f"EVT-UNAVAIL-{uuid.uuid4().hex[:6]}", event_type="email", payload={})
+        SecurityEvent(
+            event_id=f"EVT-UNAVAIL-{uuid.uuid4().hex[:6]}",
+            organisation_id="ORG-001",
+            event_type="email",
+            payload={},
+        )
     )
     assert res_unavail["tasks"][0]["status"] == "failed"
     assert "not found in registry" in (res_unavail["tasks"][0]["error_message"] or "")

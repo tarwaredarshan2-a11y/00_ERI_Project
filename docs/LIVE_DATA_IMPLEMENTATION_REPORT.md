@@ -13,6 +13,7 @@ This report summarizes the current code paths and the configuration required to 
 
 - The background collector loop runs independently from request handling and collects configured folder, network, Windows, and mailbox sources.
 - `.eml` files can enter through configured folders or a configured mailbox. The Email Agent extracts attachments and the Coordinator can pass those bytes to the File Agent; later Network/Log tasks depend on findings and available telemetry.
+- Domains found in email or files are indicators, not evidence of a connection. Network follow-ups use supplied flow/DNS records and mark related telemetry unavailable when none is present; IP reputation is not assessed without a live provider.
 - The standalone endpoint collector authenticates with `ERI_COLLECTOR_TOKEN`, reports heartbeat and permission/collection status, sends selected Windows events and TCP metadata, and buffers batches locally when the server is unreachable.
 - Persisted event keys now support repeated-batch deduplication for endpoint log/network events. A separate collector health record reports source state and errors.
 - Gmail OAuth uses a read-only scope, encrypted tokens, an OAuth state, a bounded poll, and stored cursor/message metadata. Real Google OAuth must still be configured and exercised by the operator.

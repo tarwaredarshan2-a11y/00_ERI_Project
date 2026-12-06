@@ -75,8 +75,10 @@ def _upsert_collector_health(
     last_error: str = "",
     events_delta: int = 0,
     capabilities: list[str] | None = None,
-    organisation_id: str = "ORG-001",
+    organisation_id: str | None = None,
 ) -> None:
+    if not organisation_id:
+        raise ValueError("organisation_id is required for collector health records")
     now = _utc_now()
     scoped_collector_id = f"{organisation_id}:{collector_id}"
     row = (

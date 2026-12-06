@@ -141,10 +141,12 @@ def analyze_email(
     subject: str | None = None,
     body: str | None = None,
     auth_results_header: str | None = None,
-    organisation_id: str = "ORG-001",
+    organisation_id: str | None = None,
     source_id: str = "SRC-EMAIL-UPLOAD",
 ) -> dict[str, Any]:
     """Perception -> Decision -> Action pipeline with 4-module weighted scoring."""
+    if not organisation_id:
+        raise ValueError("organisation_id is required for email analysis")
     now = datetime.now(timezone.utc)
     attachments: list[str] = []
     attachment_payloads: list[dict[str, Any]] = []

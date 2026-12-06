@@ -173,8 +173,11 @@ export const Login: React.FC = () => {
           </div>
 
           <div className="p-3.5 rounded-[8px] bg-eri-card border border-eri-border text-[12px] text-eri-secondary space-y-1">
-            <div className="font-semibold text-eri-text">Local Prototype Admin</div>
-            <div className="font-mono text-[11px]">admin@eri-sec.local / ERI-Admin-2026!</div>
+            <div className="font-semibold text-eri-text">No default login</div>
+            <div>
+              Use the platform-owner email and password configured in the project&apos;s root .env file.
+              Restart the backend after changing them.
+            </div>
           </div>
         </div>
       </div>

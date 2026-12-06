@@ -31,9 +31,7 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
     role: Mapped[str] = mapped_column(String(32), default="analyst")
-    organisation_id: Mapped[str] = mapped_column(
-        String(32), ForeignKey("organisations.id"), default="ORG-001"
-    )
+    organisation_id: Mapped[str] = mapped_column(String(32), ForeignKey("organisations.id"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
@@ -57,9 +55,7 @@ class IncidentRecord(Base):
     __tablename__ = "incidents"
 
     incident_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    organisation_id: Mapped[str] = mapped_column(
-        String(32), ForeignKey("organisations.id"), default="ORG-001"
-    )
+    organisation_id: Mapped[str] = mapped_column(String(32), ForeignKey("organisations.id"))
     title: Mapped[str] = mapped_column(String(240), nullable=False)
     category: Mapped[str] = mapped_column(String(80), nullable=False)
     severity: Mapped[str] = mapped_column(String(24), default="medium")
@@ -88,7 +84,7 @@ class EvidenceRecord(Base):
     evidence_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     finding_id: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
     agent_name: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001")
+    organisation_id: Mapped[str] = mapped_column(String(32))
     source_id: Mapped[str] = mapped_column(String(64), default="SRC-MANUAL")
     finding_type: Mapped[str] = mapped_column(String(80), nullable=False)
     severity: Mapped[str] = mapped_column(String(24), default="informational")
@@ -123,7 +119,7 @@ class EndpointDeviceRecord(Base):
     user_email: Mapped[str] = mapped_column(String(160), nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="online")
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001")
+    organisation_id: Mapped[str] = mapped_column(String(32))
 
 
 class IntegrationRecord(Base):
@@ -136,7 +132,7 @@ class IntegrationRecord(Base):
     last_sync: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     permissions_json: Mapped[str] = mapped_column(Text, default="[]")
     config_json: Mapped[str] = mapped_column(Text, default="{}")
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
 
 
 class AccessRequest(Base):
@@ -171,7 +167,7 @@ class AgentCommLog(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     orchestration_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
     step_order: Mapped[int] = mapped_column(Integer, default=1)
     from_agent: Mapped[str] = mapped_column(String(64), nullable=False)
     to_agent: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -213,7 +209,7 @@ class InvestigationRecord(Base):
     __tablename__ = "investigations"
 
     investigation_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
     incident_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     orchestration_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(240), nullable=False)
@@ -236,7 +232,7 @@ class SecurityEventRecord(Base):
 
     event_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
     event_type: Mapped[str] = mapped_column(String(48), nullable=False)
     source_id: Mapped[str] = mapped_column(String(64), default="SRC-MANUAL")
     source_type: Mapped[str] = mapped_column(String(48), default="manual_submission")
@@ -254,7 +250,7 @@ class AgentTaskProposalRecord(Base):
 
     proposal_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     investigation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
     from_agent: Mapped[str] = mapped_column(String(64), nullable=False)
     target_agent: Mapped[str] = mapped_column(String(64), nullable=False)
     indicator_type: Mapped[str] = mapped_column(String(48), nullable=False)
@@ -273,7 +269,7 @@ class AgentTaskRecord(Base):
 
     task_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     investigation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
     proposal_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     agent_name: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     task_type: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -296,7 +292,7 @@ class AgentMessageRecord(Base):
 
     message_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     investigation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
     from_agent: Mapped[str] = mapped_column(String(64), nullable=False)
     to_agent: Mapped[str] = mapped_column(String(64), nullable=False)
     message_type: Mapped[str] = mapped_column(String(48), nullable=False)
@@ -309,7 +305,7 @@ class EvidenceLinkRecord(Base):
     __tablename__ = "evidence_links"
 
     link_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
     investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     incident_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     source_node: Mapped[str] = mapped_column(String(160), nullable=False)
@@ -326,7 +322,7 @@ class ResponseActionRecord(Base):
     __tablename__ = "response_actions"
 
     action_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
     investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     incident_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     action_type: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -355,7 +351,7 @@ class AuditEventRecord(Base):
     __tablename__ = "audit_events"
 
     audit_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
     investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     incident_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     actor: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -369,7 +365,7 @@ class NetworkInterfaceRecord(Base):
     __tablename__ = "network_interfaces"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
     hostname: Mapped[str] = mapped_column(String(120), nullable=False)
     interface_name: Mapped[str] = mapped_column(String(120), nullable=False)
     ip_address: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -383,7 +379,7 @@ class NetworkSessionRecord(Base):
     __tablename__ = "network_sessions"
 
     session_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
     hostname: Mapped[str] = mapped_column(String(120), nullable=False)
     src_ip: Mapped[str] = mapped_column(String(64), nullable=False)
     dst_ip: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -399,7 +395,7 @@ class CollectorHealthRecord(Base):
     __tablename__ = "collector_health"
 
     collector_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    organisation_id: Mapped[str] = mapped_column(String(32), default="ORG-001", index=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     configured: Mapped[bool] = mapped_column(Boolean, default=True)
     authenticated: Mapped[bool] = mapped_column(Boolean, default=True)

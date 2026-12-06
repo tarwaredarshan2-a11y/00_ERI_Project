@@ -13,6 +13,8 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 os.environ["DATABASE_URL"] = "sqlite:///./test_live_mode.db"
+# Stop the workspace .env tenant from registering a host in this isolated test.
+os.environ["ERI_LOCAL_DATA_ORGANISATION_ID"] = " "
 
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402

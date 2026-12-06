@@ -8,7 +8,7 @@ ERI is a local-first cybersecurity triage and investigation project. Four specia
 
 - Email analysis for submitted messages and configured mailbox sources; extracted attachments can be handed to the File Agent.
 - Static file triage (hashes, file-type checks, curated patterns, archive inspection); files are not executed.
-- Network metadata analysis and bounded correlation—not packet capture or a live reputation service by default.
+- Network metadata analysis and bounded correlation—not packet capture; IP reputation is not assessed without a configured live provider.
 - Log analysis for supplied or collected Windows event records.
 - Sequential Coordinator workflows, persisted findings, investigations, evidence, and agent communication records.
 - Organization-scoped access and platform-owner onboarding, with optional read-only Gmail OAuth polling.
@@ -78,7 +78,7 @@ With `AUTO_COLLECTOR_ENABLED=true`, the backend runs configured collection cycle
 | Windows event collector | Selected Security/Sysmon records when available, plus removable-drive presence | Windows only; Security/Sysmon visibility depends on policy and permissions |
 | Standalone endpoint collector | Authenticated host heartbeat, selected Windows events, and TCP metadata | Must be separately configured and run; use HTTPS off localhost |
 
-New `.eml` files can trigger Email → File (attachments) → bounded Network/Log work. Other sources run only the applicable analyzers and Coordinator workflows. Check source health in the UI; a missing organization mapping, credentials, permissions, or source can prevent collection.
+New `.eml` files can trigger Email → File (attachments) → bounded Network/Log follow-up tasks. Email/file domains remain indicators, not proof of a connection; follow-ups analyze actual related telemetry and report missing data when no flow/DNS or endpoint record is available. Other sources run only the applicable analyzers and Coordinator workflows. Check source health in the UI; a missing organization mapping, credentials, permissions, or source can prevent collection.
 
 ### Optional Gmail configuration
 

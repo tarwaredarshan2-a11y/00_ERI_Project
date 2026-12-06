@@ -129,16 +129,8 @@ class EmailSpecialistAgent(BaseAgent):
                         "high" if finding.severity in ("high", "critical") else "medium",
                         context.depth + 1,
                         {
-                            "events": [
-                                {
-                                    "src_ip": payload.get("host_ip", "10.20.4.15"),
-                                    "dst_ip": payload.get("dst_ip", "198.51.100.10"),
-                                    "dst_port": 443,
-                                    "domain": dom,
-                                    "bytes_out": 1024,
-                                    "user": recipient,
-                                }
-                            ],
+                            "events": [],
+                            "domain": dom,
                             "source_id": f"SRC-EMAIL-NET-{context.investigation_id}",
                         },
                     )
@@ -210,7 +202,8 @@ class FileSpecialistAgent(BaseAgent):
                             "high" if finding.severity in ("high", "critical") else "medium",
                             context.depth + 1,
                             {
-                                "events": [{"src_ip": "10.20.4.15", "dst_ip": "198.51.100.10", "dst_port": 443, "domain": dom, "bytes_out": 512}],
+                                "events": [],
+                                "domain": dom,
                                 "source_id": f"SRC-FILE-NET-{context.investigation_id}",
                             },
                         )
@@ -279,8 +272,14 @@ class NetworkSpecialistAgent(BaseAgent):
                 event_time=FindingSchema.model_fields["event_time"].default_factory() if hasattr(FindingSchema.model_fields["event_time"], "default_factory") and FindingSchema.model_fields["event_time"].default_factory else __import__("datetime").datetime.now(__import__("datetime").timezone.utc),
                 observed_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc),
                 title="Network investigation: no flow events supplied",
-                summary="Insufficient network telemetry supplied for flow/DNS analysis.",
-                limitations=["No network flow or DNS events provided"],
+                summary=(
+                    "Related telemetry not observed or not available. "
+                    "An indicator was extracted from upstream evidence, but no network flow or DNS event was supplied."
+                    if payload.get("domain")
+                    else "Related telemetry not observed or not available. No network flow or DNS event was supplied."
+                ),
+                entities={"domain": payload["domain"]} if payload.get("domain") else {},
+                limitations=["Related telemetry not observed or not available."],
                 method="telemetry_validation",
                 investigation_id=context.investigation_id,
                 task_id=context.task_id,
@@ -288,7 +287,7 @@ class NetworkSpecialistAgent(BaseAgent):
             )
             return AgentExecutionResult(
                 finding=now_finding,
-                missing_telemetry=["No network flow/DNS events supplied"],
+                missing_telemetry=["Related telemetry not observed or not available."],
             )
 
         res = analyze_network_events(
@@ -406,6 +405,26 @@ class EndpointLogSpecialistAgent(BaseAgent):
             dst_ip = ev.get("dst_ip") or ev.get("remote_ip")
             if (dst_domain or dst_ip) and (res.get("detections") or finding.severity in HIGH_RISK_SEVERITIES):
                 target = str(dst_domain or dst_ip)
+                event_type = str(ev.get("event_type") or "").lower()
+                observed_network_event: dict[str, Any] = {}
+                for field, aliases in {
+                    "src_ip": ("src_ip", "source_ip", "ip"),
+                    "dst_ip": ("dst_ip", "remote_ip"),
+                    "dst_port": ("dst_port", "remote_port"),
+                    "bytes_out": ("bytes_out", "bytes_transferred"),
+                    "device": ("device", "hostname"),
+                    "user": ("user", "username"),
+                }.items():
+                    value = next((ev.get(alias) for alias in aliases if ev.get(alias) not in (None, "")), None)
+                    if value is not None:
+                        observed_network_event[field] = value
+                if dst_domain:
+                    observed_network_event["domain"] = dst_domain
+                has_network_event = (
+                    any(observed_network_event.get(key) for key in ("src_ip", "dst_ip", "dst_port"))
+                    or "dns" in event_type
+                    or "network" in event_type
+                )
                 proposals.append(
                     _new_proposal(
                         context.investigation_id,
@@ -413,21 +432,12 @@ class EndpointLogSpecialistAgent(BaseAgent):
                         "network_security",
                         "domain" if dst_domain else "ip",
                         target,
-                        f"Endpoint process/log detection linked to network destination '{target}'.",
+                        f"Endpoint record contained destination indicator '{target}'; check for a corroborating connection.",
                         "high",
                         context.depth + 1,
                         {
-                            "events": [
-                                {
-                                    "src_ip": ev.get("src_ip") or ev.get("ip") or "10.20.4.15",
-                                    "dst_ip": dst_ip or "198.51.100.10",
-                                    "dst_port": int(ev.get("dst_port") or 443),
-                                    "domain": dst_domain or "",
-                                    "bytes_out": int(ev.get("bytes_out") or 1024),
-                                    "device": ev.get("device") or ev.get("hostname") or "",
-                                    "user": ev.get("user") or "",
-                                }
-                            ],
+                            "events": [observed_network_event] if has_network_event else [],
+                            "domain": dst_domain,
                             "source_id": f"SRC-LOG-NET-{context.investigation_id}",
                         },
                     )

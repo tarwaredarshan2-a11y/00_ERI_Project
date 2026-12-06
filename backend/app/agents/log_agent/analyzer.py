@@ -14,7 +14,7 @@ PRIV_ESC_RE = re.compile(r"(?:sudo|SeDebugPrivilege|net\s+localgroup\s+administr
 
 def analyze_log_events(
     events: list[dict[str, Any]],
-    organisation_id: str = "ORG-001",
+    organisation_id: str,
     source_id: str = "SRC-LOG-INGEST",
 ) -> dict[str, Any]:
     """Analyze endpoint authentication and process events using Sigma-style rules."""

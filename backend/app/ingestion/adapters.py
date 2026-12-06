@@ -25,7 +25,7 @@ def _parse_ts(raw_ts: Any) -> datetime:
 def normalize_ingestion_event(
     event_type: str,
     payload: dict[str, Any],
-    organisation_id: str = "ORG-001",
+    organisation_id: str,
     source_id: str = "SRC-INGEST",
     source_type: str = "api_adapter",
     is_synthetic: bool = False,
@@ -155,9 +155,9 @@ def get_data_source_health() -> list[dict[str, Any]]:
         {
             "id": "threat_intel_feed",
             "name": "External Threat Intelligence Feed",
-            "status": "simulated",
-            "mode": "simulated_watchlist",
-            "details": "Using local SIMULATED_BAD_IPS watchlist; external API not configured.",
+            "status": "not_configured",
+            "mode": "unconfigured",
+            "details": "No live threat-intelligence provider configured; IP reputation enrichment is unavailable.",
         },
         {
             "id": "local_llm_ollama",
