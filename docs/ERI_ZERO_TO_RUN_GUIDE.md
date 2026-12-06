@@ -54,7 +54,8 @@ cd ..
 2. **Core Verified Settings (Defaults work offline):**
    - `DATABASE_URL=sqlite:///./eri.db`
    - `AUTO_COLLECTOR_ENABLED=true`
-   - `AUTO_COLLECTOR_INTERVAL_SECONDS=30`
+   - `AUTO_COLLECTOR_INTERVAL_SECONDS=10` *(default in `config.py`)*
+   - `WATCH_DOWNLOADS_FOLDER=true` *(automatically detects newly downloaded files/`.eml` in `Downloads`)*
    - `MONITORED_FOLDER_PATH=./ERI-Monitored`
    - `ERI_OPERATING_MODE=live` *(default in `config.py`)*
    - `ERI_SEED_DEMO_DATA=false` *(default in `config.py` — no fake incidents on startup)*

@@ -119,7 +119,7 @@ Open **`http://localhost:5173`** in your browser.
 3. Open **Collectors & Agents** (`/agents/manage`) → click **`Run All Live Collectors Now`** (or drop a `.eml`/file into `ERI-Monitored/`).
 
 > **What to Speak:**
-> *"A major risk in multi-agent systems is uncontrolled cascading—for example, if an email contains 30 URLs, should it trigger 30 network scans? No. Our Bounded Orchestrator validates indicators, removes duplicates (`deduplicated`), ignores internal domains (`skipped_invalid`), gates on medium-or-higher risk, and enforces a strict cap of 3 follow-up indicators (`skipped_limit`) and a 5-second timeout, logging every step in `AgentCommLog`. Below that, our Level 2 Autonomous Collectors run every 30 seconds across four sources: an IMAP live email poller, a stable-file watcher on `ERI-Monitored/`, a host `netstat` socket snapshot, and Windows Event Logs—plus our standalone `eri_collector.py` endpoint script that buffers offline and streams over HTTP."*
+> *"A major risk in multi-agent systems is uncontrolled cascading—for example, if an email contains 30 URLs, should it trigger 30 network scans? No. Our Bounded Orchestrator validates indicators, removes duplicates (`deduplicated`), ignores internal domains (`skipped_invalid`), gates on medium-or-higher risk, and enforces a strict cap of 3 follow-up indicators (`skipped_limit`) and a 5-second timeout, logging every step in `AgentCommLog`. Below that, our Live Autonomous Collectors run every 10 seconds across four sources: an IMAP live email poller, a live watcher on `Downloads/` + `ERI-Monitored/` + `collector_inbox/`, a host `netstat`/DNS snapshot, and Windows Event Logs + USB—plus our standalone `eri_collector.py` endpoint script."*
 
 ---
 

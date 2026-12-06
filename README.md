@@ -50,7 +50,7 @@ cd ..
 - **Swagger API Docs:** `http://127.0.0.1:8000/docs`
 - **Admin Login:** `admin@eri-sec.local` / `ERI-Admin-2026!`
 - **Analyst Login:** `analyst@eri-sec.local` / `ERI-Analyst-2026!`
-- **Operating Mode:** Runs in **Live Mode** by default (`0` pre-seeded fake incidents; drop files/`.eml` into `ERI-Monitored/` or click **Load Scenario Replay (Demo)** on the Dashboard for a pre-loaded walkthrough).
+- **Operating Mode:** Runs in **Live Mode** by default (`0` pre-seeded fake incidents; automatically monitors new files in your **`Downloads` folder**, `ERI-Monitored/`, `collector_inbox/`, `netstat`/DNS, Windows Event Logs, and optional IMAP every **10 seconds**, or click **Load Scenario Replay (Demo)** on the Dashboard for a pre-loaded walkthrough).
 - **Run All Tests (`31/31`):** `cd backend; .\.venv\Scripts\pytest.exe tests/test_core_logic.py tests/test_evaluation_metrics.py tests/test_soc_orchestration.py tests/test_coordinated_intelligence.py tests/test_live_collectors.py tests/test_real_world_situations.py -v`
 
 ---

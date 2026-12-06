@@ -4,7 +4,7 @@
 **ERI (Evidence-Based Risk Intelligence)** is a local-first, Mini-SOC multi-agent cybersecurity investigation platform built on **FastAPI + SQLAlchemy 2.0 + SQLite/PostgreSQL** (backend) and **React 18 + TypeScript + Tailwind CSS + React Flow + Recharts** (frontend).
 
 ```text
-Live / Manual / Replay Sources (IMAP, ERI-Monitored/, netstat/DNS, WinEvent/USB, Zeek, API)
+Live / Manual / Replay Sources (IMAP, Downloads/, ERI-Monitored/, netstat/DNS, WinEvent/USB, Zeek, API)
         │
         ▼
 Normalization & Deduplication (SecurityEvent, SHA-256, Message-ID, data_origin)
