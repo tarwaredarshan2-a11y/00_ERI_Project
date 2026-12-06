@@ -38,10 +38,12 @@ from app.models.db_models import (
 INBOX_DIR = (settings.quarantine_dir.parent / "collector_inbox").resolve()
 INBOX_DIR.mkdir(parents=True, exist_ok=True)
 MONITORED_DIR = settings.monitored_folder_path
+DOWNLOADS_DIR = settings.downloads_folder_path
 PARTIAL_EXTS = {".tmp", ".crdownload", ".part", ".partial"}
 
 # Tracks {filepath: (mtime_ns, sha256)} for live create/modify/delete/rename detection
 _FILE_WATCH_STATE: dict[str, tuple[int, str]] = {}
+_DOWNLOADS_BASELINE_INITIALIZED = False
 
 LAST_RUN_SUMMARY: dict[str, Any] = {
     "last_run_at": None,
@@ -259,18 +261,45 @@ def _is_file_stable(path: Path) -> bool:
 
 
 def scan_inbox_directory(db: Session, organisation_id: str) -> dict[str, Any]:
-    """Watch collector_inbox/ and ERI-Monitored/ for created, modified, renamed, or deleted files."""
+    """Watch collector_inbox/, ERI-Monitored/, and new files in Downloads/ automatically."""
+    global _DOWNLOADS_BASELINE_INITIALIZED
     processed: list[dict[str, Any]] = []
     lifecycle_events: list[dict[str, str]] = []
     skipped_duplicates = 0
     watch_dirs = [INBOX_DIR] if INBOX_DIR == MONITORED_DIR else [INBOX_DIR, MONITORED_DIR]
 
+    # Baseline existing Downloads files on first sweep so only newly downloaded/modified files are scanned
+    if settings.watch_downloads_folder and DOWNLOADS_DIR.exists():
+        try:
+            if not _DOWNLOADS_BASELINE_INITIALIZED:
+                for entry in DOWNLOADS_DIR.iterdir():
+                    if entry.is_file() and entry.suffix.lower() not in PARTIAL_EXTS:
+                        try:
+                            _FILE_WATCH_STATE[str(entry.resolve())] = (entry.stat().st_mtime_ns, "")
+                        except Exception:
+                            pass
+                _DOWNLOADS_BASELINE_INITIALIZED = True
+            if DOWNLOADS_DIR not in watch_dirs:
+                watch_dirs.append(DOWNLOADS_DIR)
+        except PermissionError:
+            pass
+
     current_paths: set[str] = set()
     for folder in watch_dirs:
         if not folder.exists():
             continue
-        for entry in sorted(folder.iterdir()):
+        try:
+            entries = sorted(folder.iterdir())
+        except PermissionError:
+            continue
+        for entry in entries:
             if not entry.is_file() or not _is_file_stable(entry):
+                continue
+            max_bytes = settings.max_upload_size_mb * 1024 * 1024
+            try:
+                if entry.stat().st_size > max_bytes:
+                    continue
+            except Exception:
                 continue
             p_str = str(entry.resolve())
             current_paths.add(p_str)

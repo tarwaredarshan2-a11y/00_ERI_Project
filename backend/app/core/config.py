@@ -35,8 +35,10 @@ class Settings:
     imap_password: str = os.getenv("IMAP_PASSWORD", "")
     imap_folder: str = os.getenv("IMAP_FOLDER", "INBOX")
     auto_collector_enabled: bool = os.getenv("AUTO_COLLECTOR_ENABLED", "true").lower() == "true"
-    auto_collector_interval_seconds: int = int(os.getenv("AUTO_COLLECTOR_INTERVAL_SECONDS", "30"))
+    auto_collector_interval_seconds: int = int(os.getenv("AUTO_COLLECTOR_INTERVAL_SECONDS", "10"))
     monitored_folder_path: Path = Path(os.getenv("MONITORED_FOLDER_PATH", "./ERI-Monitored")).resolve()
+    watch_downloads_folder: bool = os.getenv("WATCH_DOWNLOADS_FOLDER", "true").lower() == "true"
+    downloads_folder_path: Path = Path(os.getenv("DOWNLOADS_FOLDER_PATH", str(Path.home() / "Downloads"))).resolve()
     operating_mode: str = os.getenv("ERI_OPERATING_MODE", "live")  # live | replay
     seed_demo_data: bool = os.getenv("ERI_SEED_DEMO_DATA", "false").lower() == "true"
 
