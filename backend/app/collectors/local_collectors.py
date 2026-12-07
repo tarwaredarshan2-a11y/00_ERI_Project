@@ -966,27 +966,43 @@ foreach ($channel in $channels) {
             )
         ]
 
-        # 2. Live USB Removable Drives (DriveType=2)
-        ps_usb = "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' | Select-Object DeviceID, VolumeName, Size | ConvertTo-Json -Compress"
-        usb_proc = subprocess.run(["powershell", "-NoProfile", "-Command", ps_usb], capture_output=True, text=True, timeout=5, check=False)
-        usb_raw = (usb_proc.stdout or "").strip()
+        # 2. Live USB Removable Drives (instant Win32 kernel32 DriveType=2 check)
         usb_drives: list[str] = []
-        if usb_raw:
-            usb_parsed = json.loads(usb_raw)
-            usb_items = usb_parsed if isinstance(usb_parsed, list) else [usb_parsed]
-            for u in usb_items:
-                dev_id = str(u.get("DeviceID", ""))
-                if dev_id:
-                    usb_drives.append(dev_id)
-                    events.append(
-                        {
-                            "event_type": "usb_removable_drive_present",
-                            "device": hostname,
-                            "user": username,
-                            "process": "explorer.exe",
-                            "message": f"Removable USB drive detected: {dev_id} ({u.get('VolumeName', '')})",
-                        }
-                    )
+        if os.name == "nt":
+            try:
+                import ctypes
+                import shutil
+                import string
+
+                mask = ctypes.windll.kernel32.GetLogicalDrives()
+                for idx, letter in enumerate(string.ascii_uppercase):
+                    if not (mask & (1 << idx)):
+                        continue
+                    root_path = f"{letter}:\\"
+                    if ctypes.windll.kernel32.GetDriveTypeW(root_path) == 2:
+                        dev_id = f"{letter}:"
+                        vol_buf = ctypes.create_unicode_buffer(261)
+                        ctypes.windll.kernel32.GetVolumeInformationW(
+                            root_path, vol_buf, 261, None, None, None, None, 0
+                        )
+                        vol_name = vol_buf.value.strip() or "Removable USB"
+                        try:
+                            total_gb = round(shutil.disk_usage(root_path).total / (1024**3), 1)
+                            size_note = f", {total_gb} GB"
+                        except Exception:
+                            size_note = ""
+                        usb_drives.append(dev_id)
+                        events.append(
+                            {
+                                "event_type": "usb_removable_drive_present",
+                                "device": hostname,
+                                "user": username,
+                                "process": "explorer.exe",
+                                "message": f"Removable USB drive detected: {dev_id} ({vol_name}{size_note})",
+                            }
+                        )
+            except Exception:
+                pass
 
         security_error = next(
             (

@@ -74,6 +74,7 @@ def analyze_log_events(
 
         if event_type == "usb_removable_drive_present" and cmdline:
             usb_notes.append(cmdline)
+            bump("low")
 
     if saw_success_after_fail:
         detections.append(f"Temporal sequence: {failed_count} failed auth attempts followed by successful login")
