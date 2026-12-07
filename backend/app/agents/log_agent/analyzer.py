@@ -72,7 +72,7 @@ def analyze_log_events(
             detections.append("Privilege-change or administrative group modification observed")
             bump("medium")
 
-        if event_type == "usb_removable_drive_present" and cmdline:
+        if event_type in ("usb_removable_drive_present", "usb_removable_drive_removed") and cmdline:
             usb_notes.append(cmdline)
             bump("low")
 

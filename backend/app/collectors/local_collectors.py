@@ -45,6 +45,7 @@ PARTIAL_EXTS = {".tmp", ".crdownload", ".part", ".partial", ".db", ".sqlite", ".
 
 # Tracks {filepath: (mtime_ns, sha256)} for live create/modify/delete/rename detection
 _FILE_WATCH_STATE: dict[str, tuple[int, str]] = {}
+_CONNECTED_USB_DRIVES: dict[str, str] = {}
 _DOWNLOADS_BASELINE_INITIALIZED = False
 
 LAST_RUN_SUMMARY: dict[str, Any] = {
@@ -966,15 +967,17 @@ foreach ($channel in $channels) {
             )
         ]
 
-        # 2. Live USB Removable Drives (instant Win32 kernel32 DriveType=2 check)
+        # 2. Live USB Removable Drives (instant Win32 kernel32 DriveType=2 with mount/unmount tracking)
         usb_drives: list[str] = []
         if os.name == "nt":
             try:
                 import ctypes
                 import shutil
                 import string
+                import uuid
 
                 mask = ctypes.windll.kernel32.GetLogicalDrives()
+                current_usb: dict[str, str] = {}
                 for idx, letter in enumerate(string.ascii_uppercase):
                     if not (mask & (1 << idx)):
                         continue
@@ -992,13 +995,33 @@ foreach ($channel in $channels) {
                         except Exception:
                             size_note = ""
                         usb_drives.append(dev_id)
+                        current_usb[dev_id] = f"{vol_name}{size_note}"
+
+                for dev_id, desc in current_usb.items():
+                    if dev_id not in _CONNECTED_USB_DRIVES:
+                        _CONNECTED_USB_DRIVES[dev_id] = f"usb-mount-{dev_id}-{uuid.uuid4().hex[:8]}"
+                    events.append(
+                        {
+                            "record_id": _CONNECTED_USB_DRIVES[dev_id],
+                            "event_type": "usb_removable_drive_present",
+                            "device": hostname,
+                            "user": username,
+                            "process": "explorer.exe",
+                            "message": f"Removable USB drive detected: {dev_id} ({desc})",
+                        }
+                    )
+
+                for removed_id in list(_CONNECTED_USB_DRIVES.keys()):
+                    if removed_id not in current_usb:
+                        _CONNECTED_USB_DRIVES.pop(removed_id, None)
                         events.append(
                             {
-                                "event_type": "usb_removable_drive_present",
+                                "record_id": f"usb-unmount-{removed_id}-{uuid.uuid4().hex[:8]}",
+                                "event_type": "usb_removable_drive_removed",
                                 "device": hostname,
                                 "user": username,
                                 "process": "explorer.exe",
-                                "message": f"Removable USB drive detected: {dev_id} ({vol_name}{size_note})",
+                                "message": f"Removable USB drive removed: {removed_id}",
                             }
                         )
             except Exception:
