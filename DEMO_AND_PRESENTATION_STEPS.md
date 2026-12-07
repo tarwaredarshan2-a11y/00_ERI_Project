@@ -1,51 +1,116 @@
-# ERI Step-by-Step Presentation Guide
+# ERI Step-by-Step Demo & Presentation Guide
 
-Follow this guide with the more detailed [Demo Runbook](docs/ERI_DEMO_RUNBOOK.md). There are no built-in credentials: configure the platform owner in `.env` first. Do not delete the database as a routine demo reset; use an explicitly labeled recorded scenario if a clean live workspace is not available.
+Follow these exact steps in order during your demonstration. Everything below matches the live ERI application (`main` branch).
 
-## Before the presentation
+---
 
-1. Follow [Zero-to-Run](docs/ERI_ZERO_TO_RUN_GUIDE.md).
-2. Ensure `PLATFORM_OWNER_EMAIL` and `PLATFORM_OWNER_PASSWORD` are configured; set a private `SECRET_KEY`.
-3. `ERI_LOCAL_DATA_ORGANISATION_ID` is optional when `PLATFORM_OWNER_EMAIL` is set (automatically scopes local collectors to `ORG-PLATFORM`), or set it explicitly to an approved organization ID.
-4. Start the backend and frontend (`.\start_eri.ps1` from repo root) and confirm `/health` responds.
-5. In **Data Sources** (`/integrations`), check that `Drop-Folder & Monitored Directory`, `IMAP Live Email Poller`, `Host TCP Socket Snapshot`, and `Windows Event Log Collector` are `Active` / `ready`.
-6. Optionally enable `WATCH_DOWNLOADS_FOLDER=true` (and set `DOWNLOADS_FOLDER_PATH` if your browser saves to OneDrive Downloads) to scan live downloads automatically.
+## 0. Before the Presentation (2 Minutes Setup)
 
-## 1. Opening and dashboard
+1. Connect your laptop to your phone hotspot or Wi-Fi.
+2. Optional: Clear any old test files from `backend\ERI-Monitored\` and keep your USB pen drive unplugged until Step 5.
+3. Start ERI from the repository root (`00_ERI_Project`) in PowerShell:
+   ```powershell
+   .\start_eri.ps1
+   ```
+4. Confirm both servers are running:
+   - Backend health: `http://127.0.0.1:8000/health`
+   - Frontend: `http://localhost:5173/login`
+5. Sign in with your `PLATFORM_OWNER_EMAIL` and `PLATFORM_OWNER_PASSWORD` from `.env` (`tarwaredarshan2@gmail.com` / `darshan1092006`).
 
-Sign in using the owner credentials you set in `.env`, then open the dashboard.
+---
 
-**Say:** “ERI is Evidence-Based Risk Intelligence. It is an academic investigation prototype that connects evidence from explicitly configured sources. An empty dashboard means no matching event is stored in this workspace; it does not prove that the entire device is safe.”
+## 1. Dashboard — `Security Overview` (`/`)
 
-## 2. Data-source health
+- **What to show:**
+  - Top KPIs (`Open incidents`, `Critical & high findings`, `Agents with recorded tasks`, `Monitored endpoints`).
+  - `Security Activity` chart (formatted in IST) and `Agent Health` cards (`Email`, `File`, `Network`, `Log` with millisecond latencies).
+- **What to say:**
+  > "ERI (Evidence-Based Risk Intelligence) is a multi-agent SOC triage platform. Unlike traditional antivirus that scans one file in isolation, ERI correlates Email, File, Network, and Endpoint Log evidence through a central Coordinator. Every metric on this dashboard comes directly from persisted database records—nothing is hardcoded."
 
-Open **Data Sources**. Point out configuration, last heartbeat, permissions, and any error. Do not call a source live unless it shows recent successful collection.
+---
 
-**Say:** “The backend can collect automatically, but only from configured folders, mailbox accounts, local host telemetry, or endpoint collectors. This is not a full-disk or whole-network scanner.”
+## 2. Data Sources — `Integrations & Data Source Health` (`/integrations`)
 
-## 3. Four specialists
+- **What to show:**
+  - `Drop-Folder & Monitored Directory` (`Active`, watching `ERI-Monitored` and `OneDrive\Desktop\Downloads` every 10s).
+  - `IMAP Live Email Poller` (`ready`, read-only `BODY.PEEK[]` polling on `tarwaredarshan2@gmail.com`).
+  - `Host TCP Socket Snapshot` (`Active`, local `netstat` + UDP + DNS cache).
+  - `Windows Event Log Collector` (`Active`, `Application`, `System`, `Defender`, `Security`/`Sysmon`, USB).
+  - Unconfigured feeds (`Standalone Endpoint Collector`, `External Threat Intelligence Feed`, `Local Ollama LLM`) honestly shown as `not configured` / `disabled`.
+- **What to say:**
+  > "ERI never fakes a green status. Here you can see our four live collectors polling every 10 seconds, while unconfigured external feeds are reported honestly as not configured."
 
-Visit Email, File, Network, and Log:
+---
 
-- **Email:** parses supplied email, derives indicators, and extracts attachment bytes.
-- **File:** performs static inspection and hashing; it never runs the file.
-- **Network:** evaluates supplied connection/domain metadata, not raw network packets.
-- **Log:** evaluates supplied or collected event records; coverage depends on installed channels and permissions.
+## 3. Live Email + Attachment + URL Multi-Agent Demo (Showstopper)
 
-**Say:** “Agents focus on separate evidence types. The Coordinator decides whether a follow-up task is justified and records the result.”
+- **Action:** Ask the professor to send a **new unread email** from their phone to `tarwaredarshan2@gmail.com`:
+  - **Subject:** `Urgent invoice verify`
+  - **Body:** `Please verify at http://verify-test-login.xyz`
+  - **Attachment:** Any small `.pdf` or `.txt` file.
+- **Wait 10–15 seconds** (do not upload anything manually).
+- **What to show:**
+  1. **Email Agent** (`/agents/email`): Refresh and point out the professor's email at the top with the green **`LIVE`** badge, `SPF/DKIM/DMARC` status, and extracted URL.
+  2. **File Agent** (`/agents/file`): Show the extracted attachment with its **`LIVE`** badge, **SHA-256 hash**, and `Execution policy: Static Only` (files are never executed).
+  3. **Incidents** (`/incidents`): Show the correlated incident combining **Email + File + Network** with its `Confidence %` score.
 
-## 4. Automatic folder pickup
+---
 
-Copy the safe sample into the exact configured monitored directory. Do not use the website upload button. Wait at least one collection interval, then refresh **Evidence** or **Investigations**.
+## 4. Live File Download & Network DNS Demo
 
-**Say:** “This demonstrates automatic pickup from this specific folder while the backend is running. It does not mean ERI scans every folder or every mailbox.”
+1. **Live Browser Download:** Download any small `.pdf` in Chrome (saves to `OneDrive\Desktop\Downloads`). Wait 10s and refresh **File Agent** (`/agents/file`) to show it appear automatically under **`LIVE`**.
+2. **Live Hotspot DNS Lookup:** Run in PowerShell:
+   ```powershell
+   nslookup test-beacon-demo.xyz
+   ```
+   Wait 10s and refresh **Network Agent** (`/agents/network`) to show the **`LIVE`** `.xyz` DNS alert and your laptop's hotspot IP (`local_host_telemetry` scope).
+   > **Honest boundary:** "Laptop telemetry observes this host's interfaces, sockets, and DNS; monitoring other devices on a hotspot requires router/Zeek gateway telemetry."
 
-## 5. Investigation and response
+---
 
-Open the investigation created by the sample. Show the triggering evidence, agent tasks, any handoffs, the findings, and their provenance. If a specialist did not run, explain the risk gate or unavailable input rather than implying it did.
+## 5. Live USB & Windows Log Demo — `Log Agent` (`/agents/log`)
 
-Show correlation and risk as analyst triage. Response actions are proposals/dry-runs; do not claim that ERI blocked a domain, isolated a device, or quarantined a provider email.
+- **Action:** Plug in your USB pen drive (or run `eventcreate /L APPLICATION /T WARNING /SO ERI_Live_Test /ID 101 /D "Live test"` in PowerShell).
+- **Wait 10 seconds** and refresh **Log Agent** (`/agents/log`).
+- **What to show:** The **`LIVE`** row showing `Removable USB drive detected: <Drive> (<Volume>)` (or the Windows `Application` event).
+- **What to say:**
+  > "ERI records USB insertion as an observed event (`usb_device_observed`), not as 'data theft'—distinguishing observed facts from inferred behavior."
 
-## 6. Close honestly
+---
 
-State which sources were actually configured and tested. If you use replay data, label it “recorded demo data.” Keep the [Known Limitations](docs/ERI_KNOWN_LIMITATIONS.md) page ready for questions.
+## 6. 7-Step Autonomous Network Agent (`/agents/network`)
+
+- **What to show:**
+  1. Click the **`C2 Beaconing`** preset tab → click **`Start Network Investigation`**.
+     - Walk through the **7-Step PDAO Trace** (`PERCEPTION → DECISION → ACTION → OBSERVATION → REASSESSMENT`) and the **Final Security Assessment (SOC Report)** (`Possible C2 / Suspicious Network Activity`, `MITRE ATT&CK`, `Remaining Uncertainty`, and **`Download SOC Report (JSON)`**).
+  2. Click **`Port Scanning`** → **`Start Network Investigation`** → show `Possible Port Reconnaissance` (`T1046`).
+  3. Click **`Normal Traffic`** → **`Start Network Investigation`** → show `Benign Network Activity (INFORMATIONAL)`.
+
+---
+
+## 7. Coordinator, Explainability & Attack Graph
+
+1. **Investigations** (`/investigations`): Click **`Run Network -> Endpoint Chain`** (or open the latest live `INV-...`) to show `PROPOSE → VALIDATE → DISPATCH → EXECUTE → CORRELATE` (`Depth 0 → Depth 1`).
+2. **Agent Network** (`/agent-network`): Select the top `INV-...` from the dropdown and point out:
+   - The **4-Agent Pipeline** (`STANDBY` vs `COMPLETED`)
+   - **ERI Coordinator Inspector** + **5-axis Risk Radar**
+   - **Investigation Swimlane Timeline**
+3. **Correlations** (`/correlations`): Point out **Observed (Solid Blue)** vs **Inferred (Dashed Yellow)** relationships and **Relationship Provenance**.
+
+---
+
+## 8. Guardrails, Collaboration Metrics & Multi-Org Governance
+
+1. **Collectors & Agents** (`/agents/manage`):
+   - Show **Persisted Multi-Agent Collaboration Metrics** (`2-Agent`, `3-Agent`, `4-Agent`, `Parallel Waves`, `Delegation Success`, `Avg Task Time`).
+   - Click **`Run Bounded Pipeline Test`** to show `completed`, `deduplicated`, and `skipped_limit` guardrails.
+2. **Owner Console** (`/platform-owner`):
+   - Show **Tenant Workspaces**, **New Organisation Requests** (`/request-access` + OTP + owner approval), **Owner Boundary** (tenant mailbox privacy), and **Owner Audit Log**.
+
+---
+
+## 9. Backup Plan (If Internet/Gmail Is Slow)
+
+If the professor's email takes longer than 15 seconds due to network delay:
+- Show **Data Sources** (`/integrations`) to prove IMAP is `ready`.
+- Use **`Run Network -> Endpoint Chain`** in **Investigations** and **`Run Bounded Pipeline Test`** in **Collectors & Agents** to demonstrate live multi-agent orchestration, parallel waves, and guardrails immediately.
