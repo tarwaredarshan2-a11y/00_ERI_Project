@@ -120,8 +120,16 @@ Run each backend test module in a separate process: the modules configure distin
 ## Documentation
 
 - [Feature inventory](docs/ERI_FEATURE_INVENTORY.md)
-- [Architecture](docs/ERI_FINAL_ARCHITECTURE.md) and [operational model](docs/OPERATIONAL_MODEL.md)
+- [Architecture](docs/ERI_FINAL_ARCHITECTURE.md), [architecture audit](docs/ARCHITECTURE_AUDIT.md), and [operational model](docs/OPERATIONAL_MODEL.md)
+- [ERI-X implementation plan](docs/IMPLEMENTATION_PLAN.md)
 - [Limitations and external requirements](docs/ERI_KNOWN_LIMITATIONS.md)
 - [Zero-to-run guide](docs/ERI_ZERO_TO_RUN_GUIDE.md)
 - [Demo runbook](docs/ERI_DEMO_RUNBOOK.md), [screen-by-screen demo](docs/ERI_SCREEN_BY_SCREEN_DEMO.md), and [failure recovery](docs/ERI_DEMO_FAILURE_RECOVERY.md)
 - [Viva question bank](docs/ERI_VIVA_QUESTION_BANK.md) and [technical explanation](docs/ERI_TECHNICAL_EXPLANATION.md)
+
+## ERI-X Enhancement Roadmap (Evidence-Aware Investigation)
+
+- **Phase 0 & 1 (Audit & Plan — Complete):** Inspected existing `BaseAgent`, `InvestigationSupervisor`, `TaskPlanner`/`TaskValidator`/`TaskDispatcher`/`CompletionEngine`, and SQLAlchemy models (`InvestigationRecord`, `EvidenceLinkRecord`, `CollectorHealthRecord`).
+- **Phase 2 (Planned — Evidence Intelligence):** Typed Evidence Relationship Validator (`VALIDATED`/`WEAK`/`REJECTED`/`UNAVAILABLE`, rejecting temporal-only causation) and 5-state Evidence Confidence & Contradiction Engine (`CONFIRMED`/`SUPPORTED`/`UNVERIFIED`/`CONTRADICTED`/`UNKNOWN`).
+- **Phase 3 (Planned — Investigation Intelligence):** Structured Evidence Gap Detector (`COLLECTOR_OFFLINE`, `PERMISSION_DENIED`, etc.), Alternative Attack Hypothesis Generator, and Gap-Driven Task Optimizer.
+- **Phase 4–6 (Planned — Research Evaluation, UI & Validation):** Scenario Replay (`S01`–`S10`), Fault Injection, Baseline Comparisons (`A`–`F`), dashboard investigation panels, and full test/doc validation.
