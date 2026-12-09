@@ -21,10 +21,14 @@ from app.agents.registry import (
     DEFAULT_CAPABILITY_REGISTRY,
 )
 from app.coordinator.completion_engine import CompletionEngine
+from app.coordinator.confidence_engine import evaluate_evidence_reliability_and_conflicts
 from app.coordinator.correlation import (
     detect_duplicate_and_conflicting_evidence,
     persist_finding_and_correlate,
 )
+from app.coordinator.gap_detector import detect_evidence_gaps
+from app.coordinator.hypothesis_engine import generate_and_rank_hypotheses
+from app.coordinator.relationship_validator import validate_investigation_relationships
 from app.coordinator.state_manager import InvestigationStateManager
 from app.coordinator.task_dispatcher import TaskDispatcher
 from app.coordinator.task_planner import TaskPlanner
@@ -462,6 +466,12 @@ class InvestigationSupervisor:
         )
         self.db.commit()
 
+        # Run ERI-X Evidence & Investigation Intelligence (Modules 1-4)
+        rel_vals = validate_investigation_relationships(self.db, inv.investigation_id, event.organisation_id)
+        conf_report = evaluate_evidence_reliability_and_conflicts(self.db, inv.investigation_id, event.organisation_id)
+        gaps_report = detect_evidence_gaps(self.db, inv.investigation_id, event.organisation_id)
+        hyps_report = generate_and_rank_hypotheses(self.db, inv.investigation_id, event.organisation_id)
+
         primary = all_findings[0] if all_findings else {}
         followups = all_findings[1:] if len(all_findings) > 1 else []
         return {
@@ -476,6 +486,12 @@ class InvestigationSupervisor:
             "verification_outcomes": verification_outcomes,
             "conflicts": conflicts,
             "completion": comp,
+            "eri_x": {
+                "relationship_validations": len(rel_vals),
+                "factual_conflicts": conf_report["conflict_count"],
+                "evidence_gaps": len([g for g in gaps_report if g["resolution_status"] != "resolved"]),
+                "top_hypothesis": hyps_report[0]["title"] if hyps_report else None,
+            },
             "guardrails": {
                 "max_followup_indicators": self.validator.max_followup_per_type,
                 "timeout_seconds": self.max_duration_seconds,

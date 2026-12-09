@@ -59,6 +59,10 @@ interface InvestigationDetail extends InvestigationSummary {
 export const InvestigationWorkspace: React.FC = () => {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [relFilter, setRelFilter] = useState<string>("ALL");
+  const [scenarioId, setScenarioId] = useState<string>("S01");
+  const [faultType, setFaultType] = useState<string>("none");
+  const [optRecs, setOptRecs] = useState<{ agent_name: string; action: string; score: number; reason: string }[]>([]);
 
   const { data: investigations = [] } = useQuery({
     queryKey: ["investigations"],
@@ -71,6 +75,120 @@ export const InvestigationWorkspace: React.FC = () => {
     queryKey: ["investigation-detail", activeId],
     queryFn: () => apiFetch<InvestigationDetail>(`/api/investigations/${activeId}`),
     enabled: Boolean(activeId),
+  });
+
+  const { data: relationships = [] } = useQuery({
+    queryKey: ["inv-relationships", activeId],
+    queryFn: () =>
+      apiFetch<
+        {
+          validation_id: string;
+          source_evidence_id: string;
+          target_evidence_id: string;
+          relationship_type: string;
+          validation_status: string;
+          confidence: number;
+          reason: string;
+        }[]
+      >(`/api/investigations/${activeId}/relationships`),
+    enabled: Boolean(activeId),
+  });
+
+  const { data: confidenceData } = useQuery({
+    queryKey: ["inv-confidence", activeId],
+    queryFn: () =>
+      apiFetch<{
+        detector_confidence: number;
+        evidence_reliability: number;
+        relationship_confidence: number;
+        telemetry_coverage: number;
+        conflict_count: number;
+        conflicts: { conflict_id: string; conflict_type: string; source_finding_id: string; target_finding_id: string; explanation: string }[];
+        evidence_assessments: { finding_id: string; agent_name: string; evidence_state: string; evidence_reliability: number }[];
+      }>(`/api/investigations/${activeId}/confidence`),
+    enabled: Boolean(activeId),
+  });
+
+  const { data: gaps = [] } = useQuery({
+    queryKey: ["inv-gaps", activeId],
+    queryFn: () =>
+      apiFetch<
+        {
+          gap_id: string;
+          required_evidence: string;
+          responsible_agent: string;
+          source_availability: string;
+          reason_code: string;
+          priority: string;
+          resolution_status: string;
+          explanation: string;
+        }[]
+      >(`/api/investigations/${activeId}/evidence-gaps`),
+    enabled: Boolean(activeId),
+  });
+
+  const { data: hypotheses = [] } = useQuery({
+    queryKey: ["inv-hypotheses", activeId],
+    queryFn: () =>
+      apiFetch<
+        {
+          hypothesis_id: string;
+          title: string;
+          description: string;
+          supporting_evidence_ids: string[];
+          contradicting_evidence_ids: string[];
+          missing_evidence: string[];
+          status: string;
+          rank_score: number;
+          explanation: string;
+        }[]
+      >(`/api/investigations/${activeId}/hypotheses`),
+    enabled: Boolean(activeId),
+  });
+
+  const { data: researchMeta } = useQuery({
+    queryKey: ["research-scenarios"],
+    queryFn: () =>
+      apiFetch<{
+        scenarios: { scenario_id: string; title: string; expected_malicious: boolean }[];
+        fault_types: string[];
+      }>("/api/research/scenarios"),
+  });
+
+  const { data: evaluations = [] } = useQuery({
+    queryKey: ["research-evaluations"],
+    queryFn: () =>
+      apiFetch<
+        {
+          eval_id: string;
+          scenario_id: string;
+          variant_name: string;
+          investigation_id: string;
+          metrics: Record<string, number | string>;
+        }[]
+      >("/api/research/evaluations"),
+  });
+
+  const optimizeMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ recommendations: { agent_name: string; action: string; score: number; reason: string }[] }>(
+        `/api/investigations/${activeId}/optimize-tasks`,
+        { method: "POST" }
+      ),
+    onSuccess: (res) => setOptRecs(res.recommendations || []),
+  });
+
+  const replayMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ investigation_id: string }>(`/api/research/scenarios/${scenarioId}/replay`, {
+        method: "POST",
+        body: JSON.stringify({ fault_type: faultType }),
+      }),
+    onSuccess: (res) => {
+      setSelectedId(res.investigation_id);
+      queryClient.invalidateQueries({ queryKey: ["investigations"] });
+      queryClient.invalidateQueries({ queryKey: ["research-evaluations"] });
+    },
   });
 
   const runNetworkChain = useMutation({
@@ -256,6 +374,201 @@ export const InvestigationWorkspace: React.FC = () => {
                       </div>
                     ))}
                   </div>
+                </Card>
+
+                {/* ERI-X Module 1: Relationship Validation */}
+                <Card className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-white">Validated Evidence Relationships</h3>
+                      <p className="text-xs text-[#94A3B8]">Temporal proximity alone never establishes causation</p>
+                    </div>
+                    <select
+                      value={relFilter}
+                      onChange={(e) => setRelFilter(e.target.value)}
+                      className="h-8 px-2 rounded bg-[#0F172A] border border-[#1E293B] text-xs text-white"
+                    >
+                      <option value="ALL">All Statuses</option>
+                      <option value="VALIDATED">VALIDATED</option>
+                      <option value="WEAK">WEAK</option>
+                      <option value="REJECTED">REJECTED</option>
+                    </select>
+                  </div>
+                  <div className="space-y-2">
+                    {relationships
+                      .filter((r) => relFilter === "ALL" || r.validation_status === relFilter)
+                      .map((r) => (
+                        <div key={r.validation_id} className="p-2.5 rounded bg-[#0F172A] border border-[#1E293B] text-xs space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-white">
+                              {r.source_evidence_id} —[{r.relationship_type}]→ {r.target_evidence_id}
+                            </span>
+                            <span className="font-mono px-2 py-0.5 rounded bg-[#1E293B] text-[#93C5FD]">
+                              {r.validation_status} ({Math.round(r.confidence * 100)}%)
+                            </span>
+                          </div>
+                          <div className="text-[#94A3B8]">{r.reason}</div>
+                        </div>
+                      ))}
+                    {relationships.length === 0 && (
+                      <p className="text-xs text-[#94A3B8]">No cross-evidence relationships recorded yet.</p>
+                    )}
+                  </div>
+                </Card>
+
+                {/* ERI-X Module 2: Evidence Confidence & Contradictions */}
+                {confidenceData && (
+                  <Card className="space-y-3">
+                    <h3 className="text-sm font-semibold text-white">Evidence Confidence &amp; Contradictions</h3>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                      <div className="p-2 rounded bg-[#0F172A] border border-[#1E293B]">
+                        <div className="text-[#94A3B8]">Detector Conf</div>
+                        <div className="font-mono text-white font-semibold">{Math.round(confidenceData.detector_confidence * 100)}%</div>
+                      </div>
+                      <div className="p-2 rounded bg-[#0F172A] border border-[#1E293B]">
+                        <div className="text-[#94A3B8]">Reliability</div>
+                        <div className="font-mono text-white font-semibold">{Math.round(confidenceData.evidence_reliability * 100)}%</div>
+                      </div>
+                      <div className="p-2 rounded bg-[#0F172A] border border-[#1E293B]">
+                        <div className="text-[#94A3B8]">Rel Confidence</div>
+                        <div className="font-mono text-white font-semibold">{Math.round(confidenceData.relationship_confidence * 100)}%</div>
+                      </div>
+                      <div className="p-2 rounded bg-[#0F172A] border border-[#1E293B]">
+                        <div className="text-[#94A3B8]">Coverage</div>
+                        <div className="font-mono text-white font-semibold">{Math.round(confidenceData.telemetry_coverage * 100)}%</div>
+                      </div>
+                    </div>
+                    {confidenceData.evidence_assessments.length > 0 && (
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        {confidenceData.evidence_assessments.map((ea) => (
+                          <span key={ea.finding_id} className="px-2 py-1 rounded bg-[#0F172A] border border-[#1E293B] font-mono text-[#CBD5E1]">
+                            {ea.finding_id}: {ea.evidence_state}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {confidenceData.conflicts.length > 0 && (
+                      <div className="space-y-1.5">
+                        {confidenceData.conflicts.map((c) => (
+                          <div key={c.conflict_id} className="p-2 rounded bg-[#451A1A] border border-[#EF4444]/40 text-xs text-[#FCA5A5]">
+                            <span className="font-mono font-semibold uppercase mr-1.5">[{c.conflict_type}]</span>
+                            {c.explanation}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+                )}
+
+                {/* ERI-X Module 3 & 5: Evidence Gaps & Task Optimizer */}
+                <Card className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-white">Evidence Gaps &amp; Task Optimizer</h3>
+                    <Button className="h-8 px-3 text-xs" onClick={() => optimizeMutation.mutate()} disabled={optimizeMutation.isPending}>
+                      {optimizeMutation.isPending ? "Optimizing..." : "Optimize Follow-Up Tasks"}
+                    </Button>
+                  </div>
+                  <div className="space-y-2">
+                    {gaps.map((g) => (
+                      <div key={g.gap_id} className="p-2.5 rounded bg-[#0F172A] border border-[#1E293B] text-xs flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-white font-medium">{g.required_evidence} ({g.responsible_agent})</div>
+                          <div className="text-[#94A3B8]">{g.explanation}</div>
+                        </div>
+                        <span className="font-mono px-2 py-0.5 rounded bg-[#1E293B] text-[#FCD34D]">
+                          {g.resolution_status} · {g.reason_code}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {optRecs.length > 0 && (
+                    <div className="pt-2 border-t border-[#1E293B] space-y-1.5">
+                      <div className="text-xs font-semibold text-[#93C5FD]">Task Optimizer Recommendations</div>
+                      {optRecs.map((rec, i) => (
+                        <div key={i} className="text-xs text-[#CBD5E1] font-mono">
+                          [{rec.action.toUpperCase()}] {rec.agent_name} (score={rec.score}) — {rec.reason}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+
+                {/* ERI-X Module 4: Alternative Hypotheses */}
+                <Card className="space-y-3">
+                  <h3 className="text-sm font-semibold text-white">Competing Attack Hypotheses</h3>
+                  <div className="space-y-2">
+                    {hypotheses.map((h) => (
+                      <div key={h.hypothesis_id} className="p-2.5 rounded bg-[#0F172A] border border-[#1E293B] text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-white">{h.title}</span>
+                          <span className="font-mono text-[#93C5FD]">
+                            {h.status.toUpperCase()} · Rank {Math.round(h.rank_score * 100)}%
+                          </span>
+                        </div>
+                        <div className="text-[#94A3B8]">{h.explanation}</div>
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+
+                {/* ERI-X Module 6: Scenario Replay & Fault Injection */}
+                <Card className="space-y-3">
+                  <h3 className="text-sm font-semibold text-white">Scenario Replay &amp; Fault Injection (S01–S10)</h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={scenarioId}
+                      onChange={(e) => setScenarioId(e.target.value)}
+                      className="h-9 px-2.5 rounded bg-[#0F172A] border border-[#1E293B] text-xs text-white"
+                    >
+                      {(researchMeta?.scenarios || []).map((s) => (
+                        <option key={s.scenario_id} value={s.scenario_id}>
+                          {s.scenario_id}: {s.title}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={faultType}
+                      onChange={(e) => setFaultType(e.target.value)}
+                      className="h-9 px-2.5 rounded bg-[#0F172A] border border-[#1E293B] text-xs text-white"
+                    >
+                      {(researchMeta?.fault_types || ["none"]).map((ft) => (
+                        <option key={ft} value={ft}>
+                          Fault: {ft}
+                        </option>
+                      ))}
+                    </select>
+                    <Button className="h-9 px-3 text-xs" onClick={() => replayMutation.mutate()} disabled={replayMutation.isPending}>
+                      {replayMutation.isPending ? "Replaying..." : "Run Scenario Replay"}
+                    </Button>
+                  </div>
+                  {evaluations.length > 0 && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="border-b border-[#1E293B] text-[#94A3B8]">
+                            <th className="py-1.5 px-2">Scenario</th>
+                            <th className="py-1.5 px-2">Variant</th>
+                            <th className="py-1.5 px-2">Completeness</th>
+                            <th className="py-1.5 px-2">Rel Precision</th>
+                            <th className="py-1.5 px-2">Conflicts</th>
+                            <th className="py-1.5 px-2">Latency</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {evaluations.slice(0, 6).map((ev) => (
+                            <tr key={ev.eval_id} className="border-b border-[#1E293B] text-[#CBD5E1] font-mono">
+                              <td className="py-1.5 px-2">{ev.scenario_id}</td>
+                              <td className="py-1.5 px-2">{ev.variant_name}</td>
+                              <td className="py-1.5 px-2">{String(ev.metrics.attack_chain_completeness ?? "—")}</td>
+                              <td className="py-1.5 px-2">{String(ev.metrics.relationship_precision ?? "—")}</td>
+                              <td className="py-1.5 px-2">{String(ev.metrics.conflicts_detected ?? 0)}</td>
+                              <td className="py-1.5 px-2">{String(ev.metrics.latency_ms ?? 0)} ms</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </Card>
               </>
             ) : (

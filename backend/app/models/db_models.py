@@ -468,3 +468,83 @@ class GmailMessageRecord(Base):
     error_message: Mapped[str] = mapped_column(Text, default="")
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class EvidenceRelationshipValidationRecord(Base):
+    __tablename__ = "evidence_relationship_validations"
+
+    validation_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    investigation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    source_evidence_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_evidence_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    relationship_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    validation_status: Mapped[str] = mapped_column(String(24), default="WEAK")
+    confidence: Mapped[float] = mapped_column(Float, default=0.5)
+    supporting_attributes_json: Mapped[str] = mapped_column(Text, default="{}")
+    provenance: Mapped[str] = mapped_column(String(120), default="relationship_validator")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class EvidenceConflictRecord(Base):
+    __tablename__ = "evidence_conflicts"
+
+    conflict_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    investigation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    conflict_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    source_finding_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_finding_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(24), default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class EvidenceGapRecord(Base):
+    __tablename__ = "evidence_gaps"
+
+    gap_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    investigation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    required_evidence: Mapped[str] = mapped_column(String(160), nullable=False)
+    responsible_agent: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_availability: Mapped[str] = mapped_column(String(32), default="available")
+    reason_code: Mapped[str] = mapped_column(String(48), default="UNKNOWN_REASON")
+    priority: Mapped[str] = mapped_column(String(24), default="medium")
+    resolution_status: Mapped[str] = mapped_column(String(24), default="unresolved")
+    related_hypothesis_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class EvidenceHypothesisRecord(Base):
+    __tablename__ = "evidence_hypotheses"
+
+    hypothesis_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    investigation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    supporting_evidence_json: Mapped[str] = mapped_column(Text, default="[]")
+    contradicting_evidence_json: Mapped[str] = mapped_column(Text, default="[]")
+    missing_evidence_json: Mapped[str] = mapped_column(Text, default="[]")
+    status: Mapped[str] = mapped_column(String(24), default="active")
+    rank_score: Mapped[float] = mapped_column(Float, default=0.0)
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class InvestigationEvaluationRecord(Base):
+    __tablename__ = "investigation_evaluations"
+
+    eval_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    scenario_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    variant_name: Mapped[str] = mapped_column(String(64), default="baseline")
+    fault_profile_json: Mapped[str] = mapped_column(Text, default="{}")
+    metrics_json: Mapped[str] = mapped_column(Text, default="{}")
+    investigation_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

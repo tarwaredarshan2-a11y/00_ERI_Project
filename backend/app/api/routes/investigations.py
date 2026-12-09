@@ -9,8 +9,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.agents.registry import DEFAULT_AGENT_REGISTRY
+from app.coordinator.confidence_engine import evaluate_evidence_reliability_and_conflicts
 from app.coordinator.correlation import build_correlation_graph
+from app.coordinator.gap_detector import detect_evidence_gaps
+from app.coordinator.hypothesis_engine import generate_and_rank_hypotheses
+from app.coordinator.relationship_validator import validate_investigation_relationships
+from app.coordinator.scenario_engine import FAULT_TYPES, list_scenarios, replay_scenario
 from app.coordinator.supervisor import InvestigationSupervisor
+from app.coordinator.task_planner import TaskPlanner
 from app.core.config import resolve_local_data_organisation_id, settings
 from app.core.security import get_current_user
 from app.database.seed import seed_replay_scenario_data
@@ -22,7 +28,12 @@ from app.models.db_models import (
     AgentTaskRecord,
     AuditEventRecord,
     CollectorHealthRecord,
+    EvidenceConflictRecord,
+    EvidenceGapRecord,
+    EvidenceHypothesisRecord,
     EvidenceRecord,
+    EvidenceRelationshipValidationRecord,
+    InvestigationEvaluationRecord,
     InvestigationRecord,
     NetworkInterfaceRecord,
     NetworkSessionRecord,
@@ -608,3 +619,231 @@ def get_investigation_detail(
         "created_at": inv.created_at,
         "updated_at": inv.updated_at,
     }
+
+
+def _require_investigation(db: Session, investigation_id: str, organisation_id: str) -> InvestigationRecord:
+    inv = (
+        db.query(InvestigationRecord)
+        .filter(
+            InvestigationRecord.investigation_id == investigation_id,
+            InvestigationRecord.organisation_id == organisation_id,
+        )
+        .first()
+    )
+    if not inv:
+        raise HTTPException(status_code=404, detail="Investigation not found")
+    return inv
+
+
+@router.get("/investigations/{investigation_id}/relationships")
+def get_investigation_relationships(
+    investigation_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    _require_investigation(db, investigation_id, current_user.organisation_id)
+    rows = (
+        db.query(EvidenceRelationshipValidationRecord)
+        .filter(
+            EvidenceRelationshipValidationRecord.investigation_id == investigation_id,
+            EvidenceRelationshipValidationRecord.organisation_id == current_user.organisation_id,
+        )
+        .all()
+    )
+    if not rows:
+        return validate_investigation_relationships(db, investigation_id, current_user.organisation_id)
+    return [
+        {
+            "validation_id": r.validation_id,
+            "source_evidence_id": r.source_evidence_id,
+            "target_evidence_id": r.target_evidence_id,
+            "relationship_type": r.relationship_type,
+            "validation_status": r.validation_status,
+            "confidence": r.confidence,
+            "supporting_attributes": json.loads(r.supporting_attributes_json or "{}"),
+            "provenance": r.provenance,
+            "reason": r.reason,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/investigations/{investigation_id}/confidence")
+def get_investigation_confidence(
+    investigation_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _require_investigation(db, investigation_id, current_user.organisation_id)
+    return evaluate_evidence_reliability_and_conflicts(db, investigation_id, current_user.organisation_id)
+
+
+@router.get("/investigations/{investigation_id}/conflicts")
+def get_investigation_conflicts(
+    investigation_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    _require_investigation(db, investigation_id, current_user.organisation_id)
+    rows = (
+        db.query(EvidenceConflictRecord)
+        .filter(
+            EvidenceConflictRecord.investigation_id == investigation_id,
+            EvidenceConflictRecord.organisation_id == current_user.organisation_id,
+        )
+        .all()
+    )
+    return [
+        {
+            "conflict_id": r.conflict_id,
+            "conflict_type": r.conflict_type,
+            "source_finding_id": r.source_finding_id,
+            "target_finding_id": r.target_finding_id,
+            "explanation": r.explanation,
+            "status": r.status,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/investigations/{investigation_id}/evidence-gaps")
+def get_investigation_evidence_gaps(
+    investigation_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    _require_investigation(db, investigation_id, current_user.organisation_id)
+    rows = (
+        db.query(EvidenceGapRecord)
+        .filter(
+            EvidenceGapRecord.investigation_id == investigation_id,
+            EvidenceGapRecord.organisation_id == current_user.organisation_id,
+        )
+        .all()
+    )
+    if not rows:
+        return detect_evidence_gaps(db, investigation_id, current_user.organisation_id)
+    return [
+        {
+            "gap_id": r.gap_id,
+            "investigation_id": r.investigation_id,
+            "required_evidence": r.required_evidence,
+            "responsible_agent": r.responsible_agent,
+            "source_availability": r.source_availability,
+            "reason_code": r.reason_code,
+            "priority": r.priority,
+            "resolution_status": r.resolution_status,
+            "explanation": r.explanation,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/investigations/{investigation_id}/hypotheses")
+def get_investigation_hypotheses(
+    investigation_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    _require_investigation(db, investigation_id, current_user.organisation_id)
+    rows = (
+        db.query(EvidenceHypothesisRecord)
+        .filter(
+            EvidenceHypothesisRecord.investigation_id == investigation_id,
+            EvidenceHypothesisRecord.organisation_id == current_user.organisation_id,
+        )
+        .order_by(EvidenceHypothesisRecord.rank_score.desc())
+        .all()
+    )
+    if not rows:
+        return generate_and_rank_hypotheses(db, investigation_id, current_user.organisation_id)
+    return [
+        {
+            "hypothesis_id": r.hypothesis_id,
+            "investigation_id": r.investigation_id,
+            "title": r.title,
+            "description": r.description,
+            "supporting_evidence_ids": json.loads(r.supporting_evidence_json or "[]"),
+            "contradicting_evidence_ids": json.loads(r.contradicting_evidence_json or "[]"),
+            "missing_evidence": json.loads(r.missing_evidence_json or "[]"),
+            "status": r.status,
+            "rank_score": r.rank_score,
+            "explanation": r.explanation,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/investigations/{investigation_id}/optimize-tasks")
+def optimize_investigation_tasks(
+    investigation_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _require_investigation(db, investigation_id, current_user.organisation_id)
+    gaps = detect_evidence_gaps(db, investigation_id, current_user.organisation_id)
+    hyps = generate_and_rank_hypotheses(db, investigation_id, current_user.organisation_id)
+    existing_tasks = (
+        db.query(AgentTaskRecord)
+        .filter(
+            AgentTaskRecord.investigation_id == investigation_id,
+            AgentTaskRecord.organisation_id == current_user.organisation_id,
+        )
+        .all()
+    )
+    existing_agents = {t.agent_name for t in existing_tasks if t.status == "completed"}
+    recs = TaskPlanner().optimize_gap_tasks(investigation_id, gaps, hyps, existing_agents)
+    return {"investigation_id": investigation_id, "recommendations": recs}
+
+
+class ScenarioReplayRequest(BaseModel):
+    fault_type: str = "none"
+
+
+@router.get("/research/scenarios")
+def get_research_scenarios(current_user: User = Depends(get_current_user)) -> dict[str, Any]:
+    return {"scenarios": list_scenarios(), "fault_types": sorted(FAULT_TYPES)}
+
+
+@router.post("/research/scenarios/{scenario_id}/replay")
+def run_research_scenario(
+    scenario_id: str,
+    payload: ScenarioReplayRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    try:
+        return replay_scenario(
+            db=db,
+            scenario_id=scenario_id,
+            organisation_id=current_user.organisation_id,
+            fault_type=payload.fault_type,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/research/evaluations")
+def list_research_evaluations(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    rows = (
+        db.query(InvestigationEvaluationRecord)
+        .filter(InvestigationEvaluationRecord.organisation_id == current_user.organisation_id)
+        .order_by(InvestigationEvaluationRecord.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    return [
+        {
+            "eval_id": r.eval_id,
+            "scenario_id": r.scenario_id,
+            "variant_name": r.variant_name,
+            "fault_profile": json.loads(r.fault_profile_json or "{}"),
+            "metrics": json.loads(r.metrics_json or "{}"),
+            "investigation_id": r.investigation_id,
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]
