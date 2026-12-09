@@ -63,6 +63,7 @@ export const InvestigationWorkspace: React.FC = () => {
   const [scenarioId, setScenarioId] = useState<string>("S01");
   const [faultType, setFaultType] = useState<string>("none");
   const [optRecs, setOptRecs] = useState<{ agent_name: string; action: string; score: number; reason: string }[]>([]);
+  const [executedTasks, setExecutedTasks] = useState<{ target_agent: string; status: string; task_id?: string; duration_ms?: number }[]>([]);
 
   const { data: investigations = [] } = useQuery({
     queryKey: ["investigations"],
@@ -102,6 +103,8 @@ export const InvestigationWorkspace: React.FC = () => {
         evidence_reliability: number;
         relationship_confidence: number;
         telemetry_coverage: number;
+        agent_participation?: number;
+        source_availability?: number;
         conflict_count: number;
         conflicts: { conflict_id: string; conflict_type: string; source_finding_id: string; target_finding_id: string; explanation: string }[];
         evidence_assessments: { finding_id: string; agent_name: string; evidence_state: string; evidence_reliability: number }[];
@@ -170,12 +173,27 @@ export const InvestigationWorkspace: React.FC = () => {
   });
 
   const optimizeMutation = useMutation({
-    mutationFn: () =>
-      apiFetch<{ recommendations: { agent_name: string; action: string; score: number; reason: string }[] }>(
+    mutationFn: (execute: boolean = false) =>
+      apiFetch<{
+        recommendations: { agent_name: string; action: string; score: number; reason: string }[];
+        executed_tasks?: { target_agent: string; status: string; task_id?: string; duration_ms?: number }[];
+      }>(
         `/api/investigations/${activeId}/optimize-tasks`,
-        { method: "POST" }
+        {
+          method: "POST",
+          body: JSON.stringify({ execute, approved: execute }),
+        }
       ),
-    onSuccess: (res) => setOptRecs(res.recommendations || []),
+    onSuccess: (res, execute) => {
+      setOptRecs(res.recommendations || []);
+      setExecutedTasks(res.executed_tasks || []);
+      if (execute) {
+        queryClient.invalidateQueries({ queryKey: ["investigation-gaps", activeId] });
+        queryClient.invalidateQueries({ queryKey: ["investigation-hypotheses", activeId] });
+        queryClient.invalidateQueries({ queryKey: ["investigation-confidence", activeId] });
+        queryClient.invalidateQueries({ queryKey: ["investigation-relationships", activeId] });
+      }
+    },
   });
 
   const replayMutation = useMutation({
@@ -392,6 +410,7 @@ export const InvestigationWorkspace: React.FC = () => {
                       <option value="VALIDATED">VALIDATED</option>
                       <option value="WEAK">WEAK</option>
                       <option value="REJECTED">REJECTED</option>
+                      <option value="UNAVAILABLE">UNAVAILABLE</option>
                     </select>
                   </div>
                   <div className="space-y-2">
@@ -434,8 +453,16 @@ export const InvestigationWorkspace: React.FC = () => {
                         <div className="font-mono text-white font-semibold">{Math.round(confidenceData.relationship_confidence * 100)}%</div>
                       </div>
                       <div className="p-2 rounded bg-[#0F172A] border border-[#1E293B]">
-                        <div className="text-[#94A3B8]">Coverage</div>
-                        <div className="font-mono text-white font-semibold">{Math.round(confidenceData.telemetry_coverage * 100)}%</div>
+                        <div className="text-[#94A3B8]">Agent Participation</div>
+                        <div className="font-mono text-white font-semibold">
+                          {Math.round((confidenceData.agent_participation ?? confidenceData.telemetry_coverage) * 100)}%
+                        </div>
+                      </div>
+                      <div className="p-2 rounded bg-[#0F172A] border border-[#1E293B]">
+                        <div className="text-[#94A3B8]">Source Availability</div>
+                        <div className="font-mono text-white font-semibold">
+                          {Math.round((confidenceData.source_availability ?? confidenceData.telemetry_coverage) * 100)}%
+                        </div>
                       </div>
                     </div>
                     {confidenceData.evidence_assessments.length > 0 && (
@@ -464,9 +491,14 @@ export const InvestigationWorkspace: React.FC = () => {
                 <Card className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-white">Evidence Gaps &amp; Task Optimizer</h3>
-                    <Button className="h-8 px-3 text-xs" onClick={() => optimizeMutation.mutate()} disabled={optimizeMutation.isPending}>
-                      {optimizeMutation.isPending ? "Optimizing..." : "Optimize Follow-Up Tasks"}
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button className="h-8 px-3 text-xs" onClick={() => optimizeMutation.mutate(false)} disabled={optimizeMutation.isPending}>
+                        {optimizeMutation.isPending ? "Optimizing..." : "Optimize Follow-Up Tasks"}
+                      </Button>
+                      <Button className="h-8 px-3 text-xs bg-emerald-600 hover:bg-emerald-500" onClick={() => optimizeMutation.mutate(true)} disabled={optimizeMutation.isPending}>
+                        Approve &amp; Execute
+                      </Button>
+                    </div>
                   </div>
                   <div className="space-y-2">
                     {gaps.map((g) => (
@@ -489,6 +521,16 @@ export const InvestigationWorkspace: React.FC = () => {
                           [{rec.action.toUpperCase()}] {rec.agent_name} (score={rec.score}) — {rec.reason}
                         </div>
                       ))}
+                      {executedTasks.length > 0 && (
+                        <div className="pt-1.5 border-t border-[#1E293B] space-y-1">
+                          <div className="text-xs font-semibold text-emerald-400">Executed Follow-Up Tasks</div>
+                          {executedTasks.map((t, i) => (
+                            <div key={i} className="text-xs text-emerald-200 font-mono">
+                              {t.target_agent} → {t.status} {t.task_id ? `(${t.task_id}, ${t.duration_ms ?? 0}ms)` : ""}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </Card>
@@ -550,6 +592,8 @@ export const InvestigationWorkspace: React.FC = () => {
                             <th className="py-1.5 px-2">Variant</th>
                             <th className="py-1.5 px-2">Completeness</th>
                             <th className="py-1.5 px-2">Rel Precision</th>
+                            <th className="py-1.5 px-2">Rel Recall</th>
+                            <th className="py-1.5 px-2">False Assoc</th>
                             <th className="py-1.5 px-2">Conflicts</th>
                             <th className="py-1.5 px-2">Latency</th>
                           </tr>
@@ -560,7 +604,9 @@ export const InvestigationWorkspace: React.FC = () => {
                               <td className="py-1.5 px-2">{ev.scenario_id}</td>
                               <td className="py-1.5 px-2">{ev.variant_name}</td>
                               <td className="py-1.5 px-2">{String(ev.metrics.attack_chain_completeness ?? "—")}</td>
-                              <td className="py-1.5 px-2">{String(ev.metrics.relationship_precision ?? "—")}</td>
+                              <td className="py-1.5 px-2">{ev.metrics.relationship_precision !== null && ev.metrics.relationship_precision !== undefined ? String(ev.metrics.relationship_precision) : "N/A"}</td>
+                              <td className="py-1.5 px-2">{ev.metrics.relationship_recall !== null && ev.metrics.relationship_recall !== undefined ? String(ev.metrics.relationship_recall) : "N/A"}</td>
+                              <td className="py-1.5 px-2">{ev.metrics.false_association_rate !== null && ev.metrics.false_association_rate !== undefined ? String(ev.metrics.false_association_rate) : "N/A"}</td>
                               <td className="py-1.5 px-2">{String(ev.metrics.conflicts_detected ?? 0)}</td>
                               <td className="py-1.5 px-2">{String(ev.metrics.latency_ms ?? 0)} ms</td>
                             </tr>

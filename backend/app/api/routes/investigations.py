@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import uuid
+from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.agents.base import AgentContext
 from app.agents.registry import DEFAULT_AGENT_REGISTRY
 from app.coordinator.confidence_engine import evaluate_evidence_reliability_and_conflicts
 from app.coordinator.correlation import build_correlation_graph
@@ -16,7 +19,9 @@ from app.coordinator.hypothesis_engine import generate_and_rank_hypotheses
 from app.coordinator.relationship_validator import validate_investigation_relationships
 from app.coordinator.scenario_engine import FAULT_TYPES, list_scenarios, replay_scenario
 from app.coordinator.supervisor import InvestigationSupervisor
+from app.coordinator.task_dispatcher import TaskDispatcher
 from app.coordinator.task_planner import TaskPlanner
+from app.coordinator.task_validator import TaskValidator
 from app.core.config import resolve_local_data_organisation_id, settings
 from app.core.security import get_current_user
 from app.database.seed import seed_replay_scenario_data
@@ -39,6 +44,7 @@ from app.models.db_models import (
     NetworkSessionRecord,
     User,
 )
+from app.schemas.soc import AgentTaskProposal
 
 router = APIRouter(prefix="/api", tags=["investigations"])
 
@@ -774,9 +780,67 @@ def get_investigation_hypotheses(
     ]
 
 
+class OptimizeTasksRequest(BaseModel):
+    execute: bool = False
+    approved: bool = False
+    max_tasks: int = 3
+
+
+def _build_followup_payload(
+    target_agent: str,
+    evidence_rows: list[EvidenceRecord],
+    investigation_id: str,
+) -> tuple[str, str, dict[str, Any]]:
+    """Build indicator_type, indicator_value, and safe payload for a gap-driven follow-up task."""
+    devices: list[str] = []
+    users: list[str] = []
+    hashes: list[str] = []
+    domains: list[str] = []
+    ips: list[str] = []
+    for e in evidence_rows:
+        if e.hash_ref:
+            hashes.append(e.hash_ref)
+        try:
+            ent = json.loads(e.entities_json or "{}")
+        except Exception:
+            ent = {}
+        for k in ("device", "hostname"):
+            if isinstance(ent.get(k), str) and ent.get(k):
+                devices.append(ent[k])
+        for k in ("user", "username"):
+            if isinstance(ent.get(k), str) and ent.get(k):
+                users.append(ent[k])
+        for h in ent.get("hashes", []) or []:
+            if isinstance(h, str) and h:
+                hashes.append(h)
+        for d in ent.get("domains", []) or ([] if not ent.get("domain") else [ent.get("domain")]):
+            if isinstance(d, str) and d:
+                domains.append(d)
+        for ip in ent.get("ips", []) or ([] if not ent.get("destination_ip") else [ent.get("destination_ip")]):
+            if isinstance(ip, str) and ip:
+                ips.append(ip)
+
+    if target_agent == "network_security":
+        if domains:
+            return "domain", domains[0], {"domain": domains[0], "investigation_id": investigation_id}
+        if ips:
+            return "ip", ips[0], {"destination_ip": ips[0], "investigation_id": investigation_id}
+        return "domain", "unresolved-external.invalid", {"domain": "unresolved-external.invalid", "investigation_id": investigation_id}
+    if target_agent == "file_security":
+        if hashes:
+            return "file_hash", hashes[0], {"sha256": hashes[0], "filename": "attachment.bin", "investigation_id": investigation_id}
+        return "file", "attachment.bin", {"filename": "attachment.bin", "investigation_id": investigation_id}
+    if target_agent == "log_analysis":
+        host = devices[0] if devices else "local-host"
+        user = users[0] if users else "unknown"
+        return "device", host, {"hostname": host, "username": user, "events": [], "investigation_id": investigation_id}
+    return "email", users[0] if users else "mailbox@eri.local", {"sender": users[0] if users else "mailbox@eri.local", "subject": f"Follow-up {investigation_id}", "body": ""}
+
+
 @router.post("/investigations/{investigation_id}/optimize-tasks")
 def optimize_investigation_tasks(
     investigation_id: str,
+    payload: OptimizeTasksRequest | None = Body(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
@@ -792,8 +856,201 @@ def optimize_investigation_tasks(
         .all()
     )
     existing_agents = {t.agent_name for t in existing_tasks if t.status == "completed"}
-    recs = TaskPlanner().optimize_gap_tasks(investigation_id, gaps, hyps, existing_agents)
-    return {"investigation_id": investigation_id, "recommendations": recs}
+    planner = TaskPlanner()
+    recs = planner.optimize_gap_tasks(investigation_id, gaps, hyps, existing_agents)
+
+    if not payload or not payload.execute:
+        return {
+            "investigation_id": investigation_id,
+            "recommendations": recs,
+            "execution_status": "recommended_only",
+            "executed_tasks": [],
+        }
+
+    if not payload.approved:
+        return {
+            "investigation_id": investigation_id,
+            "recommendations": recs,
+            "execution_status": "approval_required",
+            "executed_tasks": [],
+        }
+
+    evidence_rows = (
+        db.query(EvidenceRecord)
+        .filter(
+            EvidenceRecord.investigation_id == investigation_id,
+            EvidenceRecord.organisation_id == current_user.organisation_id,
+        )
+        .all()
+    )
+    validator = TaskValidator()
+    for t in existing_tasks:
+        if t.indicator_type and t.indicator_value:
+            validator.register_initial_task(t.agent_name, t.indicator_type, t.indicator_value)
+
+    dispatcher = TaskDispatcher()
+    context = AgentContext(
+        investigation_id=investigation_id,
+        organisation_id=current_user.organisation_id,
+        task_id=f"TASK-{investigation_id}",
+    )
+    now = datetime.now(timezone.utc)
+    executed_tasks: list[dict[str, Any]] = []
+
+    for rec in recs[: max(1, min(payload.max_tasks, 4))]:
+        target_agent = rec.get("agent_name") or rec.get("target_agent") or ""
+        if rec.get("action") not in {"recommended", "dispatch"}:
+            executed_tasks.append(
+                {
+                    "target_agent": target_agent,
+                    "status": f"skipped_{rec.get('action', 'unavailable')}",
+                    "reason": rec.get("reason", "Target collector/source is unavailable."),
+                }
+            )
+            continue
+
+        ind_type, ind_val, task_payload = _build_followup_payload(
+            target_agent, evidence_rows, investigation_id
+        )
+        proposal = AgentTaskProposal(
+            proposal_id=f"PROP-{uuid.uuid4().hex[:8].upper()}",
+            investigation_id=investigation_id,
+            from_agent="coordinator",
+            target_agent=target_agent,
+            indicator_type=ind_type,
+            indicator_value=ind_val,
+            reason=rec["reason"],
+            priority=rec.get("priority", "medium"),
+            depth=1,
+            payload=task_payload,
+        )
+        val = validator.validate(proposal)
+        proposal.validation_status = "approved" if val.approved else val.status
+        proposal.validation_reason = val.reason
+
+        db.add(
+            AgentTaskProposalRecord(
+                proposal_id=proposal.proposal_id,
+                organisation_id=current_user.organisation_id,
+                investigation_id=investigation_id,
+                from_agent=proposal.from_agent,
+                target_agent=proposal.target_agent,
+                indicator_type=proposal.indicator_type,
+                indicator_value=proposal.indicator_value,
+                reason=proposal.reason,
+                priority=proposal.priority,
+                depth=proposal.depth,
+                payload_json=json.dumps(proposal.payload),
+                validation_status=proposal.validation_status,
+                validation_reason=proposal.validation_reason,
+                created_at=now,
+            )
+        )
+
+        if not val.approved:
+            executed_tasks.append(
+                {
+                    "proposal_id": proposal.proposal_id,
+                    "target_agent": target_agent,
+                    "status": val.status,
+                    "reason": val.reason,
+                }
+            )
+            continue
+
+        task, planned_payload = planner.plan_from_proposal(proposal)
+        outcome = dispatcher.dispatch(task, planned_payload, context)
+        task.status = outcome.status
+        task.duration_ms = outcome.duration_ms
+        task.attempts = outcome.attempts
+        task.error_message = outcome.error_message
+        if outcome.result and outcome.result.finding:
+            rf = outcome.result.finding
+            task.result_finding_id = getattr(rf, "finding_id", None) or (rf.get("finding_id") or rf.get("id") if isinstance(rf, dict) else None)
+
+        db.add(
+            AgentTaskRecord(
+                task_id=task.task_id,
+                organisation_id=current_user.organisation_id,
+                investigation_id=investigation_id,
+                proposal_id=proposal.proposal_id,
+                agent_name=task.agent_name,
+                task_type=task.task_type,
+                indicator_type=task.indicator_type,
+                indicator_value=task.indicator_value,
+                priority=task.priority,
+                depth=task.depth,
+                status=task.status,
+                payload_json=json.dumps(task.payload),
+                result_finding_id=task.result_finding_id,
+                error_message=task.error_message,
+                attempts=task.attempts,
+                duration_ms=task.duration_ms,
+                created_at=now,
+                completed_at=datetime.now(timezone.utc),
+            )
+        )
+
+        if outcome.status == "completed" and outcome.result and outcome.result.finding:
+            raw_f = outcome.result.finding
+            f = raw_f.model_dump() if hasattr(raw_f, "model_dump") else dict(raw_f)
+            ev_id = f"EV-{uuid.uuid4().hex[:8].upper()}"
+            finding_id = str(f.get("finding_id") or f.get("id") or f"FND-{uuid.uuid4().hex[:8].upper()}")
+            if not db.query(EvidenceRecord).filter(EvidenceRecord.finding_id == finding_id).first():
+                entities = dict(f.get("entities") or f.get("indicators") or {})
+                if task.payload.get("hostname"):
+                    entities.setdefault("device", task.payload["hostname"])
+                if task.payload.get("username"):
+                    entities.setdefault("user", task.payload["username"])
+                db.add(
+                    EvidenceRecord(
+                        evidence_id=ev_id,
+                        finding_id=finding_id,
+                        organisation_id=current_user.organisation_id,
+                        investigation_id=investigation_id,
+                        task_id=task.task_id,
+                        source_id=f"TASK-{task.task_id}",
+                        agent_name=task.agent_name,
+                        finding_type=task.indicator_type or task.agent_name,
+                        data_origin="GAP_OPTIMIZER_DISPATCH",
+                        title=str(f.get("title") or f"Follow-up {task.agent_name} execution"),
+                        summary=str(f.get("summary") or f"Follow-up {task.agent_name} execution"),
+                        severity=str(f.get("severity") or "informational"),
+                        confidence=str(f.get("confidence") or "medium"),
+                        entities_json=json.dumps(entities),
+                        hash_ref=task.payload.get("sha256"),
+                        event_time=now,
+                        observed_at=now,
+                    )
+                )
+
+        executed_tasks.append(
+            {
+                "proposal_id": proposal.proposal_id,
+                "task_id": task.task_id,
+                "target_agent": target_agent,
+                "status": task.status,
+                "duration_ms": task.duration_ms,
+                "result_finding_id": task.result_finding_id,
+            }
+        )
+
+    db.commit()
+
+    # Reassess ERI-X Modules 1-4 after follow-up execution
+    validate_investigation_relationships(db, investigation_id, current_user.organisation_id)
+    evaluate_evidence_reliability_and_conflicts(db, investigation_id, current_user.organisation_id)
+    updated_gaps = detect_evidence_gaps(db, investigation_id, current_user.organisation_id)
+    updated_hyps = generate_and_rank_hypotheses(db, investigation_id, current_user.organisation_id)
+
+    return {
+        "investigation_id": investigation_id,
+        "recommendations": recs,
+        "execution_status": "executed",
+        "executed_tasks": executed_tasks,
+        "gaps": updated_gaps,
+        "hypotheses": updated_hyps,
+    }
 
 
 class ScenarioReplayRequest(BaseModel):

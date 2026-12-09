@@ -34,3 +34,16 @@ This inventory describes the current implementation and its operating boundaries
 ## Additional components
 
 ERI also contains an agent communication trace, task proposal validation, Zeek TSV ingestion, optional local-LLM configuration, quarantine file storage, Gmail OAuth state records, collector health records, and endpoint offline buffering. None of these expands visibility beyond the configured input sources.
+
+
+## ERI-X Evidence-Aware Capabilities (Implemented & Verified)
+
+| Capability | Status | Source Files | APIs & Persistence | Verification |
+| :--- | :--- | :--- | :--- | :--- |
+| Typed Evidence Relationship Validator | Implemented & Verified | `backend/app/coordinator/relationship_validator.py` | `GET /api/investigations/{id}/relationships`, `EvidenceRelationshipValidationRecord`, `EvidenceLinkRecord` | `test_false_relationship_rejection_same_domain_and_temporal`, `test_device_attribution_vs_user_association`, `test_process_execution_attribution` |
+| Evidence Reliability & Contradiction Engine | Implemented & Verified | `backend/app/coordinator/confidence_engine.py` | `GET /api/investigations/{id}/confidence`, `GET /api/investigations/{id}/conflicts`, `EvidenceConflictRecord` | `test_eri_x_capabilities.py` + `test_soc_orchestration.py` |
+| Context-Aware Evidence Gap Detector | Implemented & Verified | `backend/app/coordinator/gap_detector.py` | `GET /api/investigations/{id}/evidence-gaps`, `EvidenceGapRecord` | `test_context_aware_evidence_gaps`, `test_collector_state_isolation_in_scenario_replay` |
+| Alternative Hypothesis Generator (Stable IDs + Audit) | Implemented & Verified | `backend/app/coordinator/hypothesis_engine.py` | `GET /api/investigations/{id}/hypotheses`, `EvidenceHypothesisRecord`, `AuditEventRecord` | `test_hypothesis_id_stability_and_audit_history` |
+| Gap-Driven Task Optimizer & Approved Dispatch | Implemented & Verified | `backend/app/coordinator/task_planner.py`, `backend/app/api/routes/investigations.py` | `POST /api/investigations/{id}/optimize-tasks`, `AgentTaskProposalRecord`, `AgentTaskRecord` | `test_task_optimizer_recommendation_and_approved_dispatch` |
+| Isolated Scenario Replay & Ground-Truth Metrics | Implemented & Verified | `backend/app/coordinator/scenario_engine.py` | `GET /api/research/scenarios`, `POST /api/research/scenarios/{id}/replay`, `GET /api/research/evaluations`, `InvestigationEvaluationRecord` | `test_collector_state_isolation_in_scenario_replay`, `test_ground_truth_relationship_metrics` |
+| Investigation Workspace ERI-X Panels | Implemented & Verified | `frontend/src/pages/InvestigationWorkspace.tsx` | Consumes all ERI-X endpoints | `cd frontend && npm run build` (`tsc -b && vite build`) |

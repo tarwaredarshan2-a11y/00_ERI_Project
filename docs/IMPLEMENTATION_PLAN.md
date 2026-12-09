@@ -22,3 +22,14 @@ The project has implementation across authentication/onboarding, specialist anal
 7. Test concurrency and migrations against the intended production database.
 
 For current scope, use [Feature Inventory](ERI_FEATURE_INVENTORY.md), [Known Limitations](ERI_KNOWN_LIMITATIONS.md), and [Release Checklist](ERI_RELEASE_CHECKLIST.md).
+
+
+## ERI-X Quality Hardening Status
+
+All six ERI-X modules, UI panels in `frontend/src/pages/InvestigationWorkspace.tsx`, and 9 regression tests in `backend/tests/test_eri_x_capabilities.py` are implemented and verified:
+- Semantic relationship hardening (`MENTIONED_DOMAIN`, `ASSOCIATED_WITH_USER`, device + hash/filename/PID `EXECUTED_BY`).
+- Separate `agent_participation` and `source_availability` metrics plus multi-agent `CONFIRMED` gating.
+- Context-aware evidence gaps (`SOURCE_NOT_APPLICABLE`), collector freshness checks, and isolated `simulated_collector_states`.
+- Stable `hypothesis_id`s with `AuditEventRecord` revision history and explicit `deterministic_heuristic_ranking` score type.
+- Analyst-approved follow-up task dispatch (`execute=true`, `approved=true`) through `TaskValidator` and `TaskDispatcher`.
+- Ground-truth relationship TP/FP/FN, precision, recall, F1, and false-association-rate computation in scenario replay.

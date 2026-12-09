@@ -1,8 +1,10 @@
 """Module 2: Evidence Reliability, 5-State Assessment & Contradiction Engine.
 
-Distinguishes factual contradictions from mere severity disagreements, assigns
-evidence states (CONFIRMED, SUPPORTED, UNVERIFIED, CONTRADICTED, UNKNOWN),
-and separates detector, reliability, relationship, hypothesis, and coverage confidence.
+- Distinguishes factual contradictions from mere severity disagreements.
+- Does NOT mark a finding CONFIRMED merely from a validated hash/identity link;
+  requires multi-agent malicious corroboration + complete provenance.
+- Separates AgentParticipation (observed_agents / 4) from SourceAvailability
+  (available_required_sources / total_required_sources).
 """
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.models.db_models import (
     EvidenceConflictRecord,
+    EvidenceGapRecord,
     EvidenceRecord,
     EvidenceRelationshipValidationRecord,
 )
@@ -34,7 +37,7 @@ def evaluate_evidence_reliability_and_conflicts(
     investigation_id: str,
     organisation_id: str,
 ) -> dict[str, Any]:
-    """Detect factual contradictions and compute multi-level evidence confidence."""
+    """Detect factual contradictions and compute multi-level deterministic evidence confidence."""
     ev_rows = (
         db.query(EvidenceRecord)
         .filter(
@@ -49,6 +52,14 @@ def evaluate_evidence_reliability_and_conflicts(
         .filter(
             EvidenceRelationshipValidationRecord.investigation_id == investigation_id,
             EvidenceRelationshipValidationRecord.organisation_id == organisation_id,
+        )
+        .all()
+    )
+    gap_rows = (
+        db.query(EvidenceGapRecord)
+        .filter(
+            EvidenceGapRecord.investigation_id == investigation_id,
+            EvidenceGapRecord.organisation_id == organisation_id,
         )
         .all()
     )
@@ -93,7 +104,6 @@ def evaluate_evidence_reliability_and_conflicts(
             }
         )
 
-    # Single-record provenance checks
     for ev in ev_rows:
         if not ev.source_id or not ev.method:
             _add_conflict(
@@ -103,7 +113,7 @@ def evaluate_evidence_reliability_and_conflicts(
                 f"Finding {ev.finding_id} lacks complete source_id or detection method provenance.",
             )
 
-    # Pairwise factual contradiction & duplicate checks (never treating severity differences as contradictions)
+    # Pairwise factual contradiction & duplicate checks (severity differences are NOT contradictions)
     for idx, left in enumerate(ev_rows):
         l_ent = json.loads(left.entities_json or "{}")
         l_hash = (left.hash_ref or l_ent.get("file_hash") or "").strip().lower()
@@ -120,7 +130,6 @@ def evaluate_evidence_reliability_and_conflicts(
             r_dev = str(r_ent.get("device") or "").strip().lower()
             r_time = _to_utc(right.event_time)
 
-            # 1. Conflicting file hashes for same file
             if l_file and r_file and l_file == r_file and l_hash and r_hash and l_hash != r_hash:
                 _add_conflict(
                     "hash_mismatch",
@@ -129,7 +138,6 @@ def evaluate_evidence_reliability_and_conflicts(
                     f"File '{l_file}' has different SHA-256 hashes in {left.finding_id} ({l_hash[:10]}...) and {right.finding_id} ({r_hash[:10]}...).",
                 )
 
-            # 2. Incompatible entity identities (same user on different conflicting devices within 60s)
             if l_user and r_user and l_user == r_user and l_dev and r_dev and l_dev != r_dev:
                 if l_time and r_time and abs((r_time - l_time).total_seconds()) <= 60:
                     _add_conflict(
@@ -139,7 +147,6 @@ def evaluate_evidence_reliability_and_conflicts(
                         f"User '{l_user}' attributed to two different devices ('{l_dev}' vs '{r_dev}') within 60 seconds.",
                     )
 
-            # 3. Timestamp inconsistency (downstream execution reported >10 min before email arrival)
             if left.agent_name == "email_security" and right.agent_name == "log_analysis":
                 if l_time and r_time and (l_time - r_time).total_seconds() > 600:
                     _add_conflict(
@@ -149,7 +156,6 @@ def evaluate_evidence_reliability_and_conflicts(
                         f"Endpoint log {right.finding_id} timestamp precedes email {left.finding_id} by >10 minutes.",
                     )
 
-            # 4. Duplicate / dependent evidence
             if left.agent_name == right.agent_name and l_hash and r_hash and l_hash == r_hash:
                 _add_conflict(
                     "duplicate_evidence",
@@ -158,10 +164,16 @@ def evaluate_evidence_reliability_and_conflicts(
                     f"Dependent/duplicate evidence in {left.agent_name}: {left.finding_id} and {right.finding_id} share hash {l_hash[:10]}...",
                 )
 
-    # Assign 5-state evidence classification per finding
-    validated_rel_findings = {
-        r.source_evidence_id for r in rel_rows if r.validation_status == "VALIDATED"
-    } | {r.target_evidence_id for r in rel_rows if r.validation_status == "VALIDATED"}
+    # Corroborating validated relationships (excluding identity-only HASH_MATCH if single-agent)
+    corroborating_rels = [
+        r
+        for r in rel_rows
+        if r.validation_status == "VALIDATED" and r.relationship_type in ("ATTACHED_TO", "CONNECTED_TO", "EXECUTED_BY", "OBSERVED_ON")
+    ]
+    corroborated_ev_ids = {r.source_evidence_id for r in corroborating_rels} | {
+        r.target_evidence_id for r in corroborating_rels
+    }
+    malicious_agents = {e.agent_name for e in ev_rows if e.severity in ("medium", "high", "critical")}
 
     evidence_assessments: list[dict[str, Any]] = []
     reliability_scores: list[float] = []
@@ -171,7 +183,7 @@ def evaluate_evidence_reliability_and_conflicts(
         det_score = DETECTOR_CONFIDENCE_MAP.get(ev.confidence.lower(), 0.55)
         prov_complete = 1.0 if (ev.source_id and ev.method and ev.raw_excerpt) else 0.6
         is_contradicted = ev.finding_id in contradicted_finding_ids
-        has_validated_link = ev.evidence_id in validated_rel_findings
+        is_corroborated = ev.evidence_id in corroborated_ev_ids
 
         if ev.analysis_status in ("unknown", "insufficient_data"):
             state = "UNKNOWN"
@@ -179,7 +191,13 @@ def evaluate_evidence_reliability_and_conflicts(
         elif is_contradicted:
             state = "CONTRADICTED"
             rel_score = 0.30
-        elif has_validated_link and det_score >= 0.75:
+        elif (
+            is_corroborated
+            and len(malicious_agents) >= 2
+            and ev.severity in ("high", "critical")
+            and det_score >= 0.80
+            and prov_complete == 1.0
+        ):
             state = "CONFIRMED"
             rel_score = min(0.95, 0.5 * det_score + 0.5 * prov_complete)
         elif det_score >= 0.65:
@@ -204,7 +222,15 @@ def evaluate_evidence_reliability_and_conflicts(
         )
 
     observed_agents = {e.agent_name for e in ev_rows if e.agent_name in ALL_SPECIALIST_AGENTS}
-    telemetry_coverage = round(len(observed_agents) / len(ALL_SPECIALIST_AGENTS), 3)
+    agent_participation = round(len(observed_agents) / len(ALL_SPECIALIST_AGENTS), 3)
+
+    applicable_gaps = [g for g in gap_rows if g.resolution_status != "not_applicable"]
+    if applicable_gaps:
+        available_count = sum(1 for g in applicable_gaps if g.source_availability == "available")
+        source_availability = round(available_count / len(applicable_gaps), 3)
+    else:
+        source_availability = 1.0 if observed_agents else 0.0
+
     validated_rels = [r for r in rel_rows if r.validation_status == "VALIDATED"]
     rel_confidence = (
         round(sum(r.confidence for r in validated_rels) / len(validated_rels), 3)
@@ -215,10 +241,17 @@ def evaluate_evidence_reliability_and_conflicts(
     db.commit()
     return {
         "investigation_id": investigation_id,
+        "score_type": "deterministic_heuristic_assessment",
         "detector_confidence": round(max(detector_scores), 3) if detector_scores else 0.0,
-        "evidence_reliability": round(min(reliability_scores), 3) if conflicts else (round(sum(reliability_scores) / len(reliability_scores), 3) if reliability_scores else 0.0),
+        "evidence_reliability": (
+            round(min(reliability_scores), 3)
+            if conflicts
+            else (round(sum(reliability_scores) / len(reliability_scores), 3) if reliability_scores else 0.0)
+        ),
         "relationship_confidence": rel_confidence,
-        "telemetry_coverage": telemetry_coverage,
+        "agent_participation": agent_participation,
+        "source_availability": source_availability,
+        "telemetry_coverage": source_availability,
         "conflict_count": len(conflicts),
         "conflicts": conflicts,
         "evidence_assessments": evidence_assessments,

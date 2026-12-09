@@ -32,3 +32,10 @@ ERI is an academic investigation prototype. Do not deploy it as a production end
 ## Validation boundary
 
 Unit tests and local demo flows use fixtures or synthetic inputs. They cannot establish real Gmail connectivity, full Windows event coverage, live third-party integration, malware detection effectiveness, or production readiness. Document the actual machine, permissions, environment variables, and test results for each demonstration.
+
+
+## ERI-X Module Limitations
+
+- **Heuristic Hypothesis Ranking:** `EvidenceHypothesisRecord.rank_score` is a `deterministic_heuristic_ranking`, not a statistically calibrated probability of attack.
+- **Predefined Benchmark Scenarios:** Scenario replay (`S01`–`S10`) evaluates deterministic synthetic/recorded scenarios and fault profiles rather than a live enterprise SOC benchmark.
+- **Controlled Follow-Up Dispatch:** Gap-driven task execution via `POST /api/investigations/{id}/optimize-tasks` requires explicit `approved=true` and only dispatches agents whose underlying local collectors/sources are available.
