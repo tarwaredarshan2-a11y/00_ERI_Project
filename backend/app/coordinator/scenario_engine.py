@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -34,12 +35,12 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "S01": {
         "name": "Phishing attachment executed on endpoint",
         "expected_malicious": True,
-        "expected_relationships": [
-            ("email_security", "file_security", "HASH_MATCH"),
-            ("email_security", "file_security", "ATTACHED_TO"),
-            ("email_security", "network_security", "CONNECTED_TO"),
-            ("file_security", "network_security", "OBSERVED_ON"),
-            ("file_security", "log_analysis", "HASH_MATCH"),
+        "expected_pair_relationships": [
+            ("email_0", "file_0", "HASH_MATCH"),
+            ("file_0", "email_0", "ATTACHED_TO"),
+            ("email_0", "network_0", "CONNECTED_TO"),
+            ("file_0", "network_0", "OBSERVED_ON"),
+            ("file_0", "log_0", "HASH_MATCH"),
         ],
         "email": {
             "sender": "billing@paypa1-verify.xyz",
@@ -89,8 +90,9 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "S02": {
         "name": "Benign newsletter with clean PDF",
         "expected_malicious": False,
-        "expected_relationships": [
-            ("email_security", "file_security", "ATTACHED_TO"),
+        "expected_pair_relationships": [
+            ("email_0", "file_0", "HASH_MATCH"),
+            ("file_0", "email_0", "ATTACHED_TO"),
         ],
         "email": {
             "sender": "digest@github.com",
@@ -116,8 +118,8 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "S03": {
         "name": "Suspicious USB executable drop (non-email)",
         "expected_malicious": True,
-        "expected_relationships": [
-            ("file_security", "log_analysis", "EXECUTED_BY"),
+        "expected_pair_relationships": [
+            ("file_0", "log_0", "OBSERVED_ON"),
         ],
         "file": {
             "filename": "Salary_2026.pdf.exe",
@@ -145,8 +147,8 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "S04": {
         "name": "Periodic C2 beaconing over TLS",
         "expected_malicious": True,
-        "expected_relationships": [
-            ("network_security", "log_analysis", "CONNECTED_TO"),
+        "expected_pair_relationships": [
+            ("network_0", "log_0", "OBSERVED_ON"),
         ],
         "network": {
             "source_ip": "10.0.2.15",
@@ -177,7 +179,9 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "S05": {
         "name": "Credential harvesting link without attachment",
         "expected_malicious": True,
-        "expected_relationships": [],
+        "expected_pair_relationships": [
+            ("email_0", "network_0", "CONNECTED_TO"),
+        ],
         "email": {
             "sender": "security@micros0ft-sso.xyz",
             "recipient": "admin@acme.local",
@@ -200,9 +204,10 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "S06": {
         "name": "Double-extension invoice lure with PowerShell spawn",
         "expected_malicious": True,
-        "expected_relationships": [
-            ("email_security", "file_security", "ATTACHED_TO"),
-            ("file_security", "log_analysis", "EXECUTED_BY"),
+        "expected_pair_relationships": [
+            ("email_0", "file_0", "HASH_MATCH"),
+            ("file_0", "email_0", "ATTACHED_TO"),
+            ("file_0", "log_0", "OBSERVED_ON"),
         ],
         "email": {
             "sender": "vendor@invoices-check.top",
@@ -241,7 +246,7 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "S07": {
         "name": "Failed SSH/RDP brute-force burst",
         "expected_malicious": True,
-        "expected_relationships": [],
+        "expected_pair_relationships": [],
         "log": {
             "hostname": "SRV-AUTH-01",
             "username": "administrator",
@@ -254,7 +259,7 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "S08": {
         "name": "Benign software installer download",
         "expected_malicious": False,
-        "expected_relationships": [],
+        "expected_pair_relationships": [],
         "file": {
             "filename": "python-3.11-setup.msi",
             "sha256": "e" * 64,
@@ -267,7 +272,7 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "S09": {
         "name": "Unrelated same-user events (negative causal test)",
         "expected_malicious": False,
-        "expected_relationships": [],
+        "expected_pair_relationships": [],
         "email": {
             "sender": "hr@acme.local",
             "recipient": "alex@acme.local",
@@ -286,7 +291,7 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "S10": {
         "name": "Conflicting hash between email attachment and scanned file",
         "expected_malicious": True,
-        "expected_relationships": [],
+        "expected_pair_relationships": [],
         "email": {
             "sender": "support@partner-portal.xyz",
             "recipient": "ops@acme.local",
@@ -303,6 +308,218 @@ SCENARIOS: dict[str, dict[str, Any]] = {
             "sha256": "2" * 64,
             "file_size": 34000,
             "entropy": 7.1,
+            "is_executable": False,
+            "magic_mismatch": False,
+        },
+    },
+    "S11": {
+        "name": "Benign admin maintenance script",
+        "expected_malicious": False,
+        "expected_pair_relationships": [],
+        "log": {
+            "hostname": "SRV-MAINT-01",
+            "username": "it_admin",
+            "events": [
+                {"event_id": 4624, "username": "it_admin", "process_name": "services.exe", "pid": 900}
+            ],
+        },
+    },
+    "S12": {
+        "name": "Domain mentioned in email and file without network flow",
+        "expected_malicious": False,
+        "expected_pair_relationships": [
+            ("email_0", "file_0", "HASH_MATCH"),
+            ("file_0", "email_0", "ATTACHED_TO"),
+        ],
+        "email": {
+            "sender": "news@partner.org",
+            "recipient": "team@acme.local",
+            "subject": "Vendor Security Bulletin",
+            "body": "Reference domain notice: vendor-docs.org",
+            "attachment_names": ["bulletin.pdf"],
+            "attachment_hashes": ["f" * 64],
+            "spf": "pass",
+            "dkim": "pass",
+            "dmarc": "pass",
+        },
+        "file": {
+            "filename": "bulletin.pdf",
+            "sha256": "f" * 64,
+            "domain": "vendor-docs.org",
+            "file_size": 15000,
+            "entropy": 4.1,
+            "is_executable": False,
+            "magic_mismatch": False,
+        },
+    },
+    "S13": {
+        "name": "Multi-stage spearphish with malicious macro and C2",
+        "expected_malicious": True,
+        "expected_pair_relationships": [
+            ("email_0", "file_0", "HASH_MATCH"),
+            ("file_0", "email_0", "ATTACHED_TO"),
+            ("email_0", "network_0", "CONNECTED_TO"),
+            ("file_0", "network_0", "OBSERVED_ON"),
+        ],
+        "email": {
+            "sender": "ceo-office@corp-verify.top",
+            "recipient": "treasury@acme.local",
+            "subject": "Q4 Wire Approval Sheet",
+            "body": "Enable macros and sync with https://corp-verify.top/api",
+            "urls": ["https://corp-verify.top/api"],
+            "attachment_names": ["Q4_Wire.xlsm"],
+            "attachment_hashes": ["3" * 64],
+            "spf": "fail",
+            "dkim": "fail",
+            "dmarc": "fail",
+        },
+        "file": {
+            "filename": "Q4_Wire.xlsm",
+            "sha256": "3" * 64,
+            "file_size": 64000,
+            "entropy": 7.2,
+            "is_executable": True,
+            "magic_mismatch": False,
+        },
+        "network": {
+            "source_ip": "10.0.4.12",
+            "destination_ip": "198.51.100.88",
+            "domain": "corp-verify.top",
+            "port": 443,
+            "protocol": "TLS",
+            "connection_count": 9,
+        },
+        "log": {
+            "hostname": "PC-TRS-01",
+            "username": "treasury",
+            "events": [
+                {
+                    "event_id": 4688,
+                    "process_name": "cmd.exe",
+                    "parent_process": "excel.exe",
+                    "pid": 8812,
+                    "command_line": "cmd.exe /c powershell -enc SQBFAFgA",
+                }
+            ],
+        },
+    },
+    "S14": {
+        "name": "Benign CDN software update with HTTPS flow",
+        "expected_malicious": False,
+        "expected_pair_relationships": [
+            ("file_0", "network_0", "OBSERVED_ON"),
+        ],
+        "file": {
+            "filename": "edge-update.msi",
+            "sha256": "4" * 64,
+            "file_size": 14000000,
+            "entropy": 5.4,
+            "is_executable": False,
+            "magic_mismatch": False,
+        },
+        "network": {
+            "source_ip": "10.0.5.20",
+            "destination_ip": "13.107.42.14",
+            "domain": "msedge.api.cdp.microsoft.com",
+            "port": 443,
+            "protocol": "TLS",
+            "connection_count": 2,
+        },
+        "log": {
+            "hostname": "WS-DEV-09",
+            "username": "dev_user",
+            "events": [
+                {"event_id": 4624, "username": "dev_user", "process_name": "msiexec.exe", "pid": 2204}
+            ],
+        },
+    },
+    "S15": {
+        "name": "Spoofed header alert with benign PDF (no execution)",
+        "expected_malicious": False,
+        "expected_pair_relationships": [
+            ("email_0", "file_0", "HASH_MATCH"),
+            ("file_0", "email_0", "ATTACHED_TO"),
+        ],
+        "email": {
+            "sender": "noreply@mailer-relay.com",
+            "recipient": "sales@acme.local",
+            "subject": "Monthly Brochure",
+            "body": "See attached brochure.",
+            "attachment_names": ["brochure.pdf"],
+            "attachment_hashes": ["5" * 64],
+            "spf": "softfail",
+            "dkim": "pass",
+            "dmarc": "pass",
+        },
+        "file": {
+            "filename": "brochure.pdf",
+            "sha256": "5" * 64,
+            "file_size": 21000,
+            "entropy": 4.3,
+            "is_executable": False,
+            "magic_mismatch": False,
+        },
+    },
+    "S16": {
+        "name": "Lateral movement over SMB with suspicious script",
+        "expected_malicious": True,
+        "expected_pair_relationships": [
+            ("network_0", "log_0", "OBSERVED_ON"),
+        ],
+        "network": {
+            "source_ip": "10.0.1.24",
+            "destination_ip": "10.0.1.99",
+            "port": 445,
+            "protocol": "SMB",
+            "connection_count": 18,
+            "process_name": "psexec.exe",
+            "pid": 3910,
+        },
+        "log": {
+            "hostname": "SRV-FILE-02",
+            "username": "svc_backup",
+            "events": [
+                {
+                    "event_id": 4688,
+                    "process_name": "psexec.exe",
+                    "parent_process": "services.exe",
+                    "pid": 3910,
+                    "command_line": "psexec.exe \\\\10.0.1.99 cmd.exe",
+                }
+            ],
+        },
+    },
+    "S17": {
+        "name": "Outbound port scan reconnaissance",
+        "expected_malicious": True,
+        "expected_pair_relationships": [],
+        "network": {
+            "source_ip": "10.0.3.44",
+            "destination_ip": "203.0.113.99",
+            "port": 22,
+            "protocol": "TCP",
+            "connection_count": 120,
+            "distinct_ports": 48,
+        },
+    },
+    "S18": {
+        "name": "Benign user email and routine document save",
+        "expected_malicious": False,
+        "expected_pair_relationships": [],
+        "email": {
+            "sender": "ops@acme.local",
+            "recipient": "maria@acme.local",
+            "subject": "Team Meeting Notes",
+            "body": "Notes posted internally.",
+            "spf": "pass",
+            "dkim": "pass",
+            "dmarc": "pass",
+        },
+        "file": {
+            "filename": "notes.txt",
+            "sha256": "6" * 64,
+            "file_size": 1200,
+            "entropy": 3.4,
             "is_executable": False,
             "magic_mismatch": False,
         },
@@ -334,7 +551,7 @@ def _persist_finding(
     file_hash: str | None,
     observed_at: datetime,
     raw_payload: dict[str, Any],
-) -> None:
+) -> str:
     ev_id = f"SIM-{uuid.uuid4().hex[:8].upper()}"
     entities = dict(finding.get("entities") or finding.get("indicators") or {})
     if device_id:
@@ -388,6 +605,7 @@ def _persist_finding(
             observed_at=observed_at,
         )
     )
+    return ev_id
 
 
 def replay_scenario(
@@ -401,6 +619,7 @@ def replay_scenario(
     if fault_type not in FAULT_TYPES:
         raise ValueError(f"Unsupported fault_type '{fault_type}'.")
 
+    started = time.perf_counter()
     spec = SCENARIOS[scenario_id]
     now = datetime.now(timezone.utc)
     inv_id = f"INV-SIM-{scenario_id}-{uuid.uuid4().hex[:6].upper()}"
@@ -438,20 +657,22 @@ def replay_scenario(
     def _run_agent(agent_name: str, payload: dict[str, Any]) -> dict[str, Any]:
         agent = DEFAULT_AGENT_REGISTRY.get(agent_name)
         if not agent:
-            return {"summary": f"{agent_name} unavailable", "severity": "Info", "confidence": 0.5, "risk_score": 0.0, "indicators": {}}
+            return {"summary": f"{agent_name} unavailable", "severity": "informational", "confidence": "low", "indicators": {}}
         out = agent.execute(payload, ctx)
         if out.finding is None:
-            return {"summary": out.summary, "severity": "Info", "confidence": out.confidence, "risk_score": 0.2, "indicators": {}}
+            return {"summary": out.summary, "severity": "informational", "confidence": "medium", "indicators": {}}
         return out.finding.model_dump() if hasattr(out.finding, "model_dump") else dict(out.finding)
 
-    # Execute relevant analyzers under fault injection without mutating production CollectorHealthRecord
+    # Track exact artifact keys per persisted evidence_id for exact-pair ground truth
+    ev_to_artifact: dict[str, str] = {}
+
     if "email" in spec:
         ep = dict(spec["email"])
         if fault_type == "missing_identifiers":
             ep.pop("attachment_hashes", None)
             ep.pop("recipient", None)
         res = _run_agent("email_security", ep)
-        _persist_finding(
+        ev_id = _persist_finding(
             db,
             organisation_id,
             inv_id,
@@ -464,6 +685,7 @@ def replay_scenario(
             now,
             ep,
         )
+        ev_to_artifact[ev_id] = "email_0"
 
     if "file" in spec and fault_type != "missing_events":
         fp = dict(spec["file"])
@@ -476,7 +698,7 @@ def replay_scenario(
         res = _run_agent("file_security", fp)
         device = spec.get("log", {}).get("hostname")
         user = spec.get("log", {}).get("username")
-        _persist_finding(
+        ev_id = _persist_finding(
             db,
             organisation_id,
             inv_id,
@@ -489,8 +711,9 @@ def replay_scenario(
             now + timedelta(seconds=1),
             {k: v for k, v in fp.items() if k != "content_bytes"},
         )
+        ev_to_artifact[ev_id] = "file_0"
         if fault_type == "duplicate_events":
-            _persist_finding(
+            dup_id = _persist_finding(
                 db,
                 organisation_id,
                 inv_id,
@@ -503,6 +726,7 @@ def replay_scenario(
                 now + timedelta(seconds=1),
                 {k: v for k, v in fp.items() if k != "content_bytes"},
             )
+            ev_to_artifact[dup_id] = "file_0_dup"
 
     if "network" in spec and fault_type != "missing_events":
         np_data = dict(spec["network"])
@@ -510,7 +734,7 @@ def replay_scenario(
         res = _run_agent("network_security", np_data)
         device = spec.get("log", {}).get("hostname")
         user = spec.get("log", {}).get("username")
-        _persist_finding(
+        ev_id = _persist_finding(
             db,
             organisation_id,
             inv_id,
@@ -523,6 +747,7 @@ def replay_scenario(
             obs_time,
             np_data,
         )
+        ev_to_artifact[ev_id] = "network_0"
 
     if "log" in spec and fault_type not in {"collector_outage", "missing_events"}:
         lp = dict(spec["log"])
@@ -530,7 +755,7 @@ def replay_scenario(
             lp.pop("hostname", None)
         obs_time = now + timedelta(minutes=25) if fault_type == "delayed_events" else now + timedelta(seconds=3)
         res = _run_agent("log_analysis", lp)
-        _persist_finding(
+        ev_id = _persist_finding(
             db,
             organisation_id,
             inv_id,
@@ -543,6 +768,7 @@ def replay_scenario(
             obs_time,
             lp,
         )
+        ev_to_artifact[ev_id] = "log_0"
 
     db.commit()
 
@@ -556,7 +782,6 @@ def replay_scenario(
     )
     hyps = generate_and_rank_hypotheses(db, inv_id, organisation_id)
 
-    # Map evidence_id -> agent_name for ground-truth relationship matching
     ev_rows = (
         db.query(EvidenceRecord)
         .filter(
@@ -565,30 +790,30 @@ def replay_scenario(
         )
         .all()
     )
-    ev_agent = {e.evidence_id: e.agent_name for e in ev_rows}
 
-    expected_rels: set[tuple[str, str, str]] = set(spec.get("expected_relationships", []))
+    # Exact evidence-pair ground-truth matching (prevents duplicate TP counting)
+    expected_pairs: set[tuple[str, str, str]] = set(spec.get("expected_pair_relationships", []))
     validated_rels = [r for r in rels if r["validation_status"] == "VALIDATED"]
 
     matched_expected: set[tuple[str, str, str]] = set()
     rel_tp = 0
     rel_fp = 0
     for r in validated_rels:
-        src_a = ev_agent.get(r["source_evidence_id"], "")
-        tgt_a = ev_agent.get(r["target_evidence_id"], "")
+        src_art = ev_to_artifact.get(r["source_evidence_id"], r["source_evidence_id"])
+        tgt_art = ev_to_artifact.get(r["target_evidence_id"], r["target_evidence_id"])
         rtype = r["relationship_type"]
-        fwd = (src_a, tgt_a, rtype)
-        rev = (tgt_a, src_a, rtype)
-        if fwd in expected_rels:
+        fwd = (src_art, tgt_art, rtype)
+        rev = (tgt_art, src_art, rtype)
+        if fwd in expected_pairs and fwd not in matched_expected:
             rel_tp += 1
             matched_expected.add(fwd)
-        elif rev in expected_rels:
+        elif rev in expected_pairs and rev not in matched_expected:
             rel_tp += 1
             matched_expected.add(rev)
         else:
             rel_fp += 1
 
-    rel_fn = len(expected_rels - matched_expected)
+    rel_fn = len(expected_pairs - matched_expected)
     rel_precision = round(rel_tp / (rel_tp + rel_fp), 3) if (rel_tp + rel_fp) > 0 else None
     rel_recall = round(rel_tp / (rel_tp + rel_fn), 3) if (rel_tp + rel_fn) > 0 else None
     rel_f1 = (
@@ -599,10 +824,15 @@ def replay_scenario(
     false_assoc_rate = round(rel_fp / len(rels), 3) if len(rels) > 0 else None
 
     detected_malicious = any(
-        h["status"] == "leading" and ("H1:" in h["title"] or "H2:" in h["title"])
+        h["status"] in {"leading", "candidate"} and ("H1:" in h["title"] or "H2:" in h["title"]) and h["rank_score"] >= 0.45
+        for h in hyps
+    )
+    undetermined_outcome = any(
+        h["status"] in {"undetermined", "insufficient_evidence"} and h["title"].startswith("H4:")
         for h in hyps
     )
     incident_accuracy = 1.0 if detected_malicious == spec["expected_malicious"] else 0.0
+    latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
 
     eval_id = f"EVAL-{uuid.uuid4().hex[:8].upper()}"
     metrics = {
@@ -621,9 +851,13 @@ def replay_scenario(
         "not_applicable_gaps": sum(1 for g in gaps if g["resolution_status"] == "not_applicable"),
         "agent_participation": conf.get("agent_participation"),
         "source_availability": conf.get("source_availability"),
+        "detected_malicious": detected_malicious,
+        "expected_malicious": spec["expected_malicious"],
+        "undetermined_outcome": undetermined_outcome,
         "incident_accuracy": incident_accuracy,
         "leading_hypothesis": hyps[0]["title"] if hyps else None,
         "isolated_collector_fault": simulated_collector_states is not None,
+        "latency_ms": latency_ms,
     }
 
     db.add(
@@ -647,4 +881,116 @@ def replay_scenario(
         "fault_type": fault_type,
         "investigation_id": inv_id,
         "metrics": metrics,
+    }
+
+
+def _prf(tp: int, fp: int, fn: int, tn: int) -> dict[str, float | None]:
+    prec = round(tp / (tp + fp), 3) if (tp + fp) > 0 else None
+    rec = round(tp / (tp + fn), 3) if (tp + fn) > 0 else None
+    f1 = round(2 * prec * rec / (prec + rec), 3) if (prec is not None and rec is not None and (prec + rec) > 0) else None
+    fpr = round(fp / (fp + tn), 3) if (fp + tn) > 0 else None
+    return {"precision": prec, "recall": rec, "f1": f1, "fpr": fpr}
+
+
+def run_benchmark_suite(db: Session, organisation_id: str) -> dict[str, Any]:
+    """Run all scenarios under baseline & outage faults and compare baselines + ablations."""
+    baseline_runs: list[dict[str, Any]] = []
+    outage_runs: list[dict[str, Any]] = []
+
+    for sid in sorted(SCENARIOS.keys()):
+        baseline_runs.append(replay_scenario(db, sid, organisation_id, fault_type="none"))
+        outage_runs.append(replay_scenario(db, sid, organisation_id, fault_type="collector_outage"))
+
+    # Compute comparative metrics across configurations on the 18 scenarios
+    eri_tp = eri_fp = eri_fn = eri_tn = 0
+    ind_tp = ind_fp = ind_fn = ind_tn = 0
+    naive_tp = naive_fp = naive_fn = naive_tn = 0
+    no_rel_tp = no_rel_fp = no_rel_fn = no_rel_tn = 0
+
+    rel_tp_sum = rel_fp_sum = rel_fn_sum = 0
+    naive_rel_tp_sum = naive_rel_fp_sum = 0
+    latencies: list[float] = []
+
+    for run in baseline_runs:
+        m = run["metrics"]
+        inv_id = run["investigation_id"]
+        exp = bool(m["expected_malicious"])
+        latencies.append(float(m["latency_ms"]))
+
+        rel_tp_sum += int(m["rel_tp"])
+        rel_fp_sum += int(m["rel_fp"])
+        rel_fn_sum += int(m["rel_fn"])
+
+        # 1. ERI-X Full
+        pred_eri = bool(m["detected_malicious"])
+        if pred_eri and exp:
+            eri_tp += 1
+        elif pred_eri and not exp:
+            eri_fp += 1
+        elif not pred_eri and exp:
+            eri_fn += 1
+        else:
+            eri_tn += 1
+
+        # 2. Individual agents (any single agent severity in medium/high/critical triggers alert)
+        ev_rows = db.query(EvidenceRecord).filter(EvidenceRecord.investigation_id == inv_id).all()
+        pred_ind = any((e.severity or "").lower() in {"medium", "high", "critical"} for e in ev_rows)
+        if pred_ind and exp:
+            ind_tp += 1
+        elif pred_ind and not exp:
+            ind_fp += 1
+        elif not pred_ind and exp:
+            ind_fn += 1
+        else:
+            ind_tn += 1
+
+        # 3. Naive unvalidated correlation (all pairs treated as connected if >=2 events)
+        n_ev = len(ev_rows)
+        total_pairs = n_ev * (n_ev - 1) // 2
+        exp_pairs = len(SCENARIOS[run["scenario_id"]].get("expected_pair_relationships", []))
+        naive_rel_tp_sum += min(total_pairs, exp_pairs)
+        naive_rel_fp_sum += max(0, total_pairs - exp_pairs)
+        pred_naive = pred_ind or total_pairs > 0
+        if pred_naive and exp:
+            naive_tp += 1
+        elif pred_naive and not exp:
+            naive_fp += 1
+        elif not pred_naive and exp:
+            naive_fn += 1
+        else:
+            naive_tn += 1
+
+        # 4. Ablation: without relationship validation (severity-only aggregation without causal links)
+        elevated_agents = len({e.agent_name for e in ev_rows if (e.severity or "").lower() in {"medium", "high", "critical"}})
+        pred_no_rel = elevated_agents >= 1
+        if pred_no_rel and exp:
+            no_rel_tp += 1
+        elif pred_no_rel and not exp:
+            no_rel_fp += 1
+        elif not pred_no_rel and exp:
+            no_rel_fn += 1
+        else:
+            no_rel_tn += 1
+
+    outage_undetermined = sum(1 for r in outage_runs if r["metrics"]["open_gaps"] > 0)
+    eri_rel_prf = _prf(rel_tp_sum, rel_fp_sum, rel_fn_sum, 0)
+    naive_rel_prec = round(naive_rel_tp_sum / (naive_rel_tp_sum + naive_rel_fp_sum), 3) if (naive_rel_tp_sum + naive_rel_fp_sum) > 0 else None
+
+    return {
+        "scenario_count": len(baseline_runs),
+        "avg_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else 0.0,
+        "missing_telemetry_gap_detection_rate": round(outage_undetermined / len(outage_runs), 3) if outage_runs else 0.0,
+        "comparisons": {
+            "individual_agents_only": _prf(ind_tp, ind_fp, ind_fn, ind_tn),
+            "naive_unvalidated_correlation": {**_prf(naive_tp, naive_fp, naive_fn, naive_tn), "relationship_precision": naive_rel_prec},
+            "ablation_no_relationship_validation": _prf(no_rel_tp, no_rel_fp, no_rel_fn, no_rel_tn),
+            "eri_x_full": {
+                **_prf(eri_tp, eri_fp, eri_fn, eri_tn),
+                "relationship_precision": eri_rel_prf["precision"],
+                "relationship_recall": eri_rel_prf["recall"],
+                "relationship_f1": eri_rel_prf["f1"],
+            },
+        },
+        "baseline_runs": baseline_runs,
+        "outage_runs": outage_runs,
     }

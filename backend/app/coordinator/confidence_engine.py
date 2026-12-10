@@ -173,7 +173,20 @@ def evaluate_evidence_reliability_and_conflicts(
     corroborated_ev_ids = {r.source_evidence_id for r in corroborating_rels} | {
         r.target_evidence_id for r in corroborating_rels
     }
-    malicious_agents = {e.agent_name for e in ev_rows if e.severity in ("medium", "high", "critical")}
+    independent_malicious_agents = {
+        e.agent_name
+        for e in ev_rows
+        if e.severity in ("medium", "high", "critical")
+        and (e.analysis_status or "").lower() == "completed"
+        and bool((e.source_id or "").strip() and (e.method or "").strip())
+    }
+    independent_source_ids = {
+        (e.source_id or "").strip()
+        for e in ev_rows
+        if e.severity in ("medium", "high", "critical")
+        and (e.analysis_status or "").lower() == "completed"
+        and bool((e.source_id or "").strip() and (e.method or "").strip())
+    }
 
     evidence_assessments: list[dict[str, Any]] = []
     reliability_scores: list[float] = []
@@ -185,7 +198,7 @@ def evaluate_evidence_reliability_and_conflicts(
         is_contradicted = ev.finding_id in contradicted_finding_ids
         is_corroborated = ev.evidence_id in corroborated_ev_ids
 
-        if ev.analysis_status in ("unknown", "insufficient_data"):
+        if (ev.analysis_status or "").lower() in ("unknown", "insufficient_data", "failed", "timeout"):
             state = "UNKNOWN"
             rel_score = 0.25
         elif is_contradicted:
@@ -193,7 +206,8 @@ def evaluate_evidence_reliability_and_conflicts(
             rel_score = 0.30
         elif (
             is_corroborated
-            and len(malicious_agents) >= 2
+            and len(independent_malicious_agents) >= 2
+            and len(independent_source_ids) >= 2
             and ev.severity in ("high", "critical")
             and det_score >= 0.80
             and prov_complete == 1.0
@@ -242,6 +256,9 @@ def evaluate_evidence_reliability_and_conflicts(
     return {
         "investigation_id": investigation_id,
         "score_type": "deterministic_heuristic_assessment",
+        "confidence_type": "deterministic_heuristic_confidence",
+        "is_calibrated_probability": False,
+        "independent_corroboration_count": len(independent_malicious_agents),
         "detector_confidence": round(max(detector_scores), 3) if detector_scores else 0.0,
         "evidence_reliability": (
             round(min(reliability_scores), 3)

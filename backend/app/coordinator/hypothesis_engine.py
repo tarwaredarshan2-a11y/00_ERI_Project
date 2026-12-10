@@ -202,7 +202,27 @@ def generate_and_rank_hypotheses(
         }
     )
 
-    h4_score = round(min(0.92, 0.20 + 0.20 * len(open_gaps) + (0.15 if not all_high and open_gaps else 0.0)), 2)
+    adequate_evidence = any(
+        (e.analysis_status or "").lower() == "completed"
+        and bool((e.source_id or "").strip() and (e.method or "").strip())
+        for e in evidence_rows
+    )
+    inadequate_telemetry = (not adequate_evidence) or (bool(open_gaps) and not strong_causal_rels and not all_high)
+
+    h4_score = round(
+        min(
+            0.95,
+            (0.85 if not adequate_evidence else 0.25)
+            + 0.15 * len(open_gaps)
+            + (0.10 if not all_high and open_gaps else 0.0),
+        ),
+        2,
+    )
+    h4_status = (
+        "insufficient_evidence"
+        if not adequate_evidence
+        else ("undetermined" if (open_gaps and not strong_causal_rels) else ("candidate" if open_gaps else "rejected"))
+    )
     candidates.append(
         {
             "title": "H4: Incomplete telemetry / unresolved activity",
@@ -210,14 +230,18 @@ def generate_and_rank_hypotheses(
             "supporting_evidence_ids": [],
             "contradicting_evidence_ids": [],
             "missing_evidence": [g.required_evidence for g in open_gaps],
-            "status": "leading" if open_gaps and not strong_causal_rels else ("candidate" if open_gaps else "rejected"),
+            "status": h4_status,
             "rank_score": h4_score,
             "explanation": f"{len(open_gaps)} required evidence gap(s) remain open; missing sources cannot be treated as benign.",
         }
     )
 
     candidates.sort(key=lambda item: item["rank_score"], reverse=True)
-    if candidates and candidates[0]["status"] not in {"rejected", "contradicted", "unsupported"}:
+    if inadequate_telemetry:
+        for cand in candidates:
+            if cand["title"].startswith(("H1:", "H2:", "H3:")) and cand["status"] == "leading":
+                cand["status"] = "insufficient_evidence"
+    elif candidates and candidates[0]["status"] not in {"rejected", "contradicted", "unsupported", "undetermined", "insufficient_evidence"}:
         candidates[0]["status"] = "leading"
 
     now = datetime.now(timezone.utc)

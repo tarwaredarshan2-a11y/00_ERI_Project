@@ -641,6 +641,39 @@ def _require_investigation(db: Session, investigation_id: str, organisation_id: 
     return inv
 
 
+def _is_derived_stale(
+    db: Session,
+    investigation_id: str,
+    organisation_id: str,
+    derived_rows: list[Any],
+    ts_attr: str = "created_at",
+) -> bool:
+    """Return True if derived records are missing or older than the latest EvidenceRecord."""
+    ev_rows = (
+        db.query(EvidenceRecord)
+        .filter(
+            EvidenceRecord.investigation_id == investigation_id,
+            EvidenceRecord.organisation_id == organisation_id,
+        )
+        .all()
+    )
+    if not ev_rows:
+        return False
+    if not derived_rows:
+        return True
+
+    def _to_utc(dt: datetime | None) -> datetime | None:
+        if dt is None:
+            return None
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+    latest_ev = max((_to_utc(e.observed_at or e.event_time) for e in ev_rows), default=None)
+    latest_derived = max((_to_utc(getattr(r, ts_attr, None)) for r in derived_rows), default=None)
+    if latest_ev and latest_derived and latest_ev > latest_derived:
+        return True
+    return False
+
+
 @router.get("/investigations/{investigation_id}/relationships")
 def get_investigation_relationships(
     investigation_id: str,
@@ -656,7 +689,7 @@ def get_investigation_relationships(
         )
         .all()
     )
-    if not rows:
+    if _is_derived_stale(db, investigation_id, current_user.organisation_id, rows, "created_at"):
         return validate_investigation_relationships(db, investigation_id, current_user.organisation_id)
     return [
         {
@@ -699,6 +732,9 @@ def get_investigation_conflicts(
         )
         .all()
     )
+    if _is_derived_stale(db, investigation_id, current_user.organisation_id, rows, "created_at"):
+        res = evaluate_evidence_reliability_and_conflicts(db, investigation_id, current_user.organisation_id)
+        return res.get("conflicts", [])
     return [
         {
             "conflict_id": r.conflict_id,
@@ -727,7 +763,7 @@ def get_investigation_evidence_gaps(
         )
         .all()
     )
-    if not rows:
+    if _is_derived_stale(db, investigation_id, current_user.organisation_id, rows, "updated_at"):
         return detect_evidence_gaps(db, investigation_id, current_user.organisation_id)
     return [
         {
@@ -761,7 +797,7 @@ def get_investigation_hypotheses(
         .order_by(EvidenceHypothesisRecord.rank_score.desc())
         .all()
     )
-    if not rows:
+    if _is_derived_stale(db, investigation_id, current_user.organisation_id, rows, "updated_at"):
         return generate_and_rank_hypotheses(db, investigation_id, current_user.organisation_id)
     return [
         {
@@ -784,6 +820,24 @@ class OptimizeTasksRequest(BaseModel):
     execute: bool = False
     approved: bool = False
     max_tasks: int = 3
+    idempotency_key: str | None = None
+
+
+_PLACEHOLDER_INDICATORS = {
+    "",
+    "unknown",
+    "local-host",
+    "unresolved-external.invalid",
+    "attachment.bin",
+    "mailbox@eri.local",
+    "placeholder",
+    "n/a",
+    "none",
+}
+
+
+def _is_valid_indicator(value: str | None) -> bool:
+    return bool(value and value.strip().lower() not in _PLACEHOLDER_INDICATORS)
 
 
 def _build_followup_payload(
@@ -791,50 +845,54 @@ def _build_followup_payload(
     evidence_rows: list[EvidenceRecord],
     investigation_id: str,
 ) -> tuple[str, str, dict[str, Any]]:
-    """Build indicator_type, indicator_value, and safe payload for a gap-driven follow-up task."""
+    """Build indicator_type, indicator_value, and safe payload; returns ('', '', {}) if missing/placeholder."""
     devices: list[str] = []
     users: list[str] = []
     hashes: list[str] = []
     domains: list[str] = []
     ips: list[str] = []
     for e in evidence_rows:
-        if e.hash_ref:
-            hashes.append(e.hash_ref)
+        if _is_valid_indicator(e.hash_ref):
+            hashes.append(e.hash_ref.strip())
         try:
             ent = json.loads(e.entities_json or "{}")
         except Exception:
             ent = {}
         for k in ("device", "hostname"):
-            if isinstance(ent.get(k), str) and ent.get(k):
-                devices.append(ent[k])
+            val = ent.get(k)
+            if isinstance(val, str) and _is_valid_indicator(val):
+                devices.append(val.strip())
         for k in ("user", "username"):
-            if isinstance(ent.get(k), str) and ent.get(k):
-                users.append(ent[k])
+            val = ent.get(k)
+            if isinstance(val, str) and _is_valid_indicator(val):
+                users.append(val.strip())
         for h in ent.get("hashes", []) or []:
-            if isinstance(h, str) and h:
-                hashes.append(h)
+            if isinstance(h, str) and _is_valid_indicator(h):
+                hashes.append(h.strip())
         for d in ent.get("domains", []) or ([] if not ent.get("domain") else [ent.get("domain")]):
-            if isinstance(d, str) and d:
-                domains.append(d)
+            if isinstance(d, str) and _is_valid_indicator(d):
+                domains.append(d.strip())
         for ip in ent.get("ips", []) or ([] if not ent.get("destination_ip") else [ent.get("destination_ip")]):
-            if isinstance(ip, str) and ip:
-                ips.append(ip)
+            if isinstance(ip, str) and _is_valid_indicator(ip):
+                ips.append(ip.strip())
 
     if target_agent == "network_security":
         if domains:
             return "domain", domains[0], {"domain": domains[0], "investigation_id": investigation_id}
         if ips:
             return "ip", ips[0], {"destination_ip": ips[0], "investigation_id": investigation_id}
-        return "domain", "unresolved-external.invalid", {"domain": "unresolved-external.invalid", "investigation_id": investigation_id}
+        return "", "", {}
     if target_agent == "file_security":
         if hashes:
             return "file_hash", hashes[0], {"sha256": hashes[0], "filename": "attachment.bin", "investigation_id": investigation_id}
-        return "file", "attachment.bin", {"filename": "attachment.bin", "investigation_id": investigation_id}
+        return "", "", {}
     if target_agent == "log_analysis":
-        host = devices[0] if devices else "local-host"
-        user = users[0] if users else "unknown"
-        return "device", host, {"hostname": host, "username": user, "events": [], "investigation_id": investigation_id}
-    return "email", users[0] if users else "mailbox@eri.local", {"sender": users[0] if users else "mailbox@eri.local", "subject": f"Follow-up {investigation_id}", "body": ""}
+        if devices:
+            return "device", devices[0], {"hostname": devices[0], "username": users[0] if users else "", "events": [], "investigation_id": investigation_id}
+        return "", "", {}
+    if users:
+        return "email", users[0], {"sender": users[0], "subject": f"Follow-up {investigation_id}", "body": ""}
+    return "", "", {}
 
 
 @router.post("/investigations/{investigation_id}/optimize-tasks")
@@ -875,6 +933,37 @@ def optimize_investigation_tasks(
             "executed_tasks": [],
         }
 
+    if (current_user.role or "").lower() not in {"admin", "analyst", "owner"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Analyst, admin, or owner role is required to approve gap-driven task dispatch.",
+        )
+
+    if payload.idempotency_key:
+        prior_audits = (
+            db.query(AuditEventRecord)
+            .filter(
+                AuditEventRecord.organisation_id == current_user.organisation_id,
+                AuditEventRecord.investigation_id == investigation_id,
+                AuditEventRecord.event_type == "gap_task_dispatch_approved",
+            )
+            .all()
+        )
+        for aud in prior_audits:
+            try:
+                meta = json.loads(aud.metadata_json or "{}")
+            except Exception:
+                meta = {}
+            if meta.get("idempotency_key") == payload.idempotency_key:
+                return {
+                    "investigation_id": investigation_id,
+                    "recommendations": recs,
+                    "execution_status": "idempotent_replay",
+                    "executed_tasks": meta.get("executed_tasks", []),
+                    "gaps": gaps,
+                    "hypotheses": hyps,
+                }
+
     evidence_rows = (
         db.query(EvidenceRecord)
         .filter(
@@ -884,9 +973,14 @@ def optimize_investigation_tasks(
         .all()
     )
     validator = TaskValidator()
+    existing_dispatch_keys: set[tuple[str, str, str]] = set()
     for t in existing_tasks:
         if t.indicator_type and t.indicator_value:
             validator.register_initial_task(t.agent_name, t.indicator_type, t.indicator_value)
+            if t.status in {"pending", "running", "completed"}:
+                existing_dispatch_keys.add(
+                    (t.agent_name, t.indicator_type.lower(), t.indicator_value.strip().lower())
+                )
 
     dispatcher = TaskDispatcher()
     context = AgentContext(
@@ -912,6 +1006,27 @@ def optimize_investigation_tasks(
         ind_type, ind_val, task_payload = _build_followup_payload(
             target_agent, evidence_rows, investigation_id
         )
+        if not _is_valid_indicator(ind_val) or not ind_type:
+            executed_tasks.append(
+                {
+                    "target_agent": target_agent,
+                    "status": "blocked_missing_indicator",
+                    "reason": "Blocked dispatch: no valid non-placeholder indicator available for target agent.",
+                }
+            )
+            continue
+
+        dup_key = (target_agent, ind_type.lower(), ind_val.strip().lower())
+        if dup_key in existing_dispatch_keys:
+            executed_tasks.append(
+                {
+                    "target_agent": target_agent,
+                    "status": "skipped_duplicate",
+                    "reason": f"Task already dispatched for {target_agent} on {ind_type}='{ind_val}'.",
+                }
+            )
+            continue
+
         proposal = AgentTaskProposal(
             proposal_id=f"PROP-{uuid.uuid4().hex[:8].upper()}",
             investigation_id=investigation_id,
@@ -958,15 +1073,25 @@ def optimize_investigation_tasks(
             )
             continue
 
+        existing_dispatch_keys.add(dup_key)
         task, planned_payload = planner.plan_from_proposal(proposal)
-        outcome = dispatcher.dispatch(task, planned_payload, context)
-        task.status = outcome.status
-        task.duration_ms = outcome.duration_ms
-        task.attempts = outcome.attempts
-        task.error_message = outcome.error_message
-        if outcome.result and outcome.result.finding:
-            rf = outcome.result.finding
-            task.result_finding_id = getattr(rf, "finding_id", None) or (rf.get("finding_id") or rf.get("id") if isinstance(rf, dict) else None)
+        try:
+            outcome = dispatcher.dispatch(task, planned_payload, context)
+            task.status = outcome.status
+            task.duration_ms = outcome.duration_ms
+            task.attempts = outcome.attempts
+            task.error_message = outcome.error_message
+            if outcome.result and outcome.result.finding:
+                rf = outcome.result.finding
+                task.result_finding_id = getattr(rf, "finding_id", None) or (
+                    rf.get("finding_id") or rf.get("id") if isinstance(rf, dict) else None
+                )
+        except Exception as exc:
+            outcome = None
+            task.status = "failed"
+            task.attempts = 1
+            task.duration_ms = 0
+            task.error_message = f"Dispatch exception handled safely: {exc}"
 
         db.add(
             AgentTaskRecord(
@@ -991,7 +1116,7 @@ def optimize_investigation_tasks(
             )
         )
 
-        if outcome.status == "completed" and outcome.result and outcome.result.finding:
+        if outcome and outcome.status == "completed" and outcome.result and outcome.result.finding:
             raw_f = outcome.result.finding
             f = raw_f.model_dump() if hasattr(raw_f, "model_dump") else dict(raw_f)
             ev_id = f"EV-{uuid.uuid4().hex[:8].upper()}"
@@ -1032,9 +1157,29 @@ def optimize_investigation_tasks(
                 "status": task.status,
                 "duration_ms": task.duration_ms,
                 "result_finding_id": task.result_finding_id,
+                "error_message": task.error_message,
             }
         )
 
+    db.add(
+        AuditEventRecord(
+            audit_id=f"AUD-{uuid.uuid4().hex[:8].upper()}",
+            organisation_id=current_user.organisation_id,
+            investigation_id=investigation_id,
+            actor=current_user.email,
+            event_type="gap_task_dispatch_approved",
+            details=f"Approved & dispatched {len(executed_tasks)} follow-up task(s) by {current_user.email} ({current_user.role}).",
+            metadata_json=json.dumps(
+                {
+                    "actor_id": current_user.id,
+                    "actor_role": current_user.role,
+                    "idempotency_key": payload.idempotency_key,
+                    "executed_tasks": executed_tasks,
+                }
+            ),
+            timestamp=now,
+        )
+    )
     db.commit()
 
     # Reassess ERI-X Modules 1-4 after follow-up execution

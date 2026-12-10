@@ -156,7 +156,13 @@ def detect_evidence_gaps(
         )
         .all()
     )
-    present_agents = {e.agent_name for e in evidence_rows}
+    covered_agents = {
+        e.agent_name
+        for e in evidence_rows
+        if (e.analysis_status or "").lower() == "completed"
+        and bool((e.source_id or "").strip() and (e.method or "").strip())
+    }
+    partial_agents = {e.agent_name for e in evidence_rows} - covered_agents
     applicable_agents = _determine_applicable_agents(inv, evidence_rows)
 
     collectors = {
@@ -181,10 +187,14 @@ def detect_evidence_gaps(
             collector_name, collector, simulated_collector_states
         )
 
-        if agent_name in present_agents:
+        if agent_name in covered_agents:
             resolution_status = "resolved"
             reason_code = "RESOLVED"
             priority = "low"
+        elif agent_name in partial_agents:
+            resolution_status = "open"
+            reason_code = unavailable_reason if not available else "COLLECTION_DELAYED"
+            priority = spec["priority"]
         elif agent_name not in applicable_agents:
             resolution_status = "not_applicable"
             reason_code = "SOURCE_NOT_APPLICABLE"

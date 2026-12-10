@@ -168,16 +168,24 @@ def validate_investigation_relationships(
 
             delta_sec = abs((r_time - l_time).total_seconds()) if (l_time and r_time) else None
 
+            l_has_prov = bool((left.source_id or "").strip() and (left.method or "").strip())
+            r_has_prov = bool((right.source_id or "").strip() and (right.method or "").strip())
+            both_have_prov = l_has_prov and r_has_prov
+
             # 1. HASH_MATCH (identity only) or CONTRADICTED_BY (same filename, different hash)
             if l_hash and r_hash and l_hash == r_hash:
                 _add_val(
                     left,
                     right,
                     "HASH_MATCH",
-                    "VALIDATED",
-                    0.95,
-                    {"sha256": l_hash},
-                    f"Exact SHA-256 identity match ({l_hash[:12]}...) across {left.agent_name} and {right.agent_name}.",
+                    "VALIDATED" if both_have_prov else "WEAK",
+                    0.95 if both_have_prov else 0.45,
+                    {"sha256": l_hash, "provenance_complete": both_have_prov},
+                    (
+                        f"Exact SHA-256 identity match ({l_hash[:12]}...) across {left.agent_name} and {right.agent_name}."
+                        if both_have_prov
+                        else f"SHA-256 match ({l_hash[:12]}...) downgraded to WEAK due to incomplete source_id/method provenance."
+                    ),
                 )
             elif l_file and r_file and l_file == r_file and l_hash and r_hash and l_hash != r_hash:
                 _add_val(
@@ -190,7 +198,7 @@ def validate_investigation_relationships(
                     f"Filename '{l_file}' has conflicting SHA-256 hashes ({l_hash[:8]} vs {r_hash[:8]}).",
                 )
 
-            # 2. ATTACHED_TO (only VALIDATED when email attachment metadata explicitly lists the file)
+            # 2. ATTACHED_TO (only VALIDATED when email attachment metadata explicitly lists the file + provenance)
             l_atts = [str(a).lower() for a in (l_ent.get("attachments") or [])]
             if left.agent_name == "email_security" and right.agent_name == "file_security":
                 if r_file and r_file in l_atts:
@@ -198,10 +206,14 @@ def validate_investigation_relationships(
                         right,
                         left,
                         "ATTACHED_TO",
-                        "VALIDATED",
-                        0.92,
-                        {"attachment": r_file},
-                        f"File '{r_file}' directly matched email attachment metadata.",
+                        "VALIDATED" if both_have_prov else "WEAK",
+                        0.92 if both_have_prov else 0.45,
+                        {"attachment": r_file, "provenance_complete": both_have_prov},
+                        (
+                            f"File '{r_file}' directly matched email attachment metadata."
+                            if both_have_prov
+                            else f"File '{r_file}' matched email attachment metadata, but downgraded to WEAK due to missing provenance."
+                        ),
                     )
                 elif l_user and r_user and l_user == r_user:
                     _add_val(
@@ -217,15 +229,14 @@ def validate_investigation_relationships(
             # 3. CONNECTED_TO vs MENTIONED_DOMAIN
             if l_domain and r_domain and l_domain == r_domain:
                 has_network_obs = "network_security" in (left.agent_name, right.agent_name)
-                has_prov = bool(left.source_id and right.source_id)
-                if has_network_obs and has_prov:
+                if has_network_obs and both_have_prov:
                     _add_val(
                         left,
                         right,
                         "CONNECTED_TO",
                         "VALIDATED",
                         0.88,
-                        {"domain": l_domain},
+                        {"domain": l_domain, "provenance_complete": True},
                         f"Network telemetry observed connection/DNS to '{l_domain}' matching indicator in {left.agent_name}/{right.agent_name}.",
                     )
                 else:
@@ -234,22 +245,22 @@ def validate_investigation_relationships(
                         right,
                         "MENTIONED_DOMAIN",
                         "WEAK",
-                        0.50,
-                        {"domain": l_domain},
-                        f"Both {left.agent_name} and {right.agent_name} mention '{l_domain}', without network connection telemetry.",
+                        0.50 if has_network_obs else 0.40,
+                        {"domain": l_domain, "provenance_complete": both_have_prov},
+                        f"Both {left.agent_name} and {right.agent_name} mention '{l_domain}', without complete network connection telemetry + provenance.",
                     )
 
-            # 4. Shared IP context (requires network observation for CONNECTED_TO)
+            # 4. Shared IP context (requires network observation + provenance for CONNECTED_TO)
             if l_ip and r_ip and l_ip == r_ip:
                 has_network_obs = "network_security" in (left.agent_name, right.agent_name)
-                if has_network_obs and left.source_id and right.source_id:
+                if has_network_obs and both_have_prov:
                     _add_val(
                         left,
                         right,
                         "CONNECTED_TO",
                         "VALIDATED",
                         0.86,
-                        {"ip": l_ip},
+                        {"ip": l_ip, "provenance_complete": True},
                         f"Network observation linked to IP '{l_ip}' with valid provenance.",
                     )
                 else:
@@ -259,8 +270,8 @@ def validate_investigation_relationships(
                         "POSSIBLY_ASSOCIATED_WITH",
                         "WEAK",
                         0.50,
-                        {"ip": l_ip},
-                        f"Shared IP '{l_ip}' without network flow attribution.",
+                        {"ip": l_ip, "provenance_complete": both_have_prov},
+                        f"Shared IP '{l_ip}' without complete network flow attribution and provenance.",
                     )
 
             # 5. Device OBSERVED_ON vs User ASSOCIATED_WITH_USER
@@ -270,10 +281,14 @@ def validate_investigation_relationships(
                         left,
                         right,
                         "OBSERVED_ON",
-                        "VALIDATED",
-                        0.85,
-                        {"device": l_dev},
-                        f"Both observations explicitly attributed to device '{l_dev}'.",
+                        "VALIDATED" if both_have_prov else "WEAK",
+                        0.85 if both_have_prov else 0.45,
+                        {"device": l_dev, "provenance_complete": both_have_prov},
+                        (
+                            f"Both observations explicitly attributed to device '{l_dev}'."
+                            if both_have_prov
+                            else f"Device '{l_dev}' matched, but downgraded to WEAK due to incomplete provenance."
+                        ),
                     )
                 elif l_user and r_user and l_user == r_user:
                     _add_val(
@@ -296,7 +311,7 @@ def validate_investigation_relationships(
                     f"Shared user identity '{l_user}', but device attribution is incomplete.",
                 )
 
-            # 6. EXECUTED_BY requires matching device + (hash match, file/exe match, or PID)
+            # 6. EXECUTED_BY requires matching device + (hash match, file/exe match, or PID) + provenance
             if right.agent_name == "log_analysis" and (
                 "->" in (right.summary or "") or "process" in (right.raw_excerpt or "").lower()
             ):
@@ -306,15 +321,15 @@ def validate_investigation_relationships(
                     or (l_file and (l_file in (right.raw_excerpt or "").lower() or l_file in r_exe))
                     or (l_pid and r_pid and l_pid == r_pid)
                 )
-                if same_device and has_file_or_pid_attr:
+                if same_device and has_file_or_pid_attr and both_have_prov:
                     _add_val(
                         left,
                         right,
                         "EXECUTED_BY",
                         "VALIDATED",
                         0.88,
-                        {"device": r_dev, "file": l_file or None, "pid": r_pid or None},
-                        "Endpoint execution attributed via matching device and file hash/name/PID.",
+                        {"device": r_dev, "file": l_file or None, "pid": r_pid or None, "provenance_complete": True},
+                        "Endpoint execution attributed via matching device, file hash/name/PID, and complete provenance.",
                     )
                 elif (l_user and r_user and l_user == r_user) or same_device:
                     _add_val(
@@ -323,8 +338,8 @@ def validate_investigation_relationships(
                         "POSSIBLY_ASSOCIATED_WITH",
                         "WEAK",
                         0.45,
-                        {"device": r_dev or None, "user": r_user or None},
-                        "Process activity occurred on user/device, but lacks file hash, path, or PID proving this specific file executed.",
+                        {"device": r_dev or None, "user": r_user or None, "provenance_complete": both_have_prov},
+                        "Process activity occurred on user/device, but lacks file hash/path/PID or complete provenance proving execution.",
                     )
 
             # 7. Temporal-only check: NEVER establish causation from time alone

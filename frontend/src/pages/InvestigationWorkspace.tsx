@@ -63,7 +63,8 @@ export const InvestigationWorkspace: React.FC = () => {
   const [scenarioId, setScenarioId] = useState<string>("S01");
   const [faultType, setFaultType] = useState<string>("none");
   const [optRecs, setOptRecs] = useState<{ agent_name: string; action: string; score: number; reason: string }[]>([]);
-  const [executedTasks, setExecutedTasks] = useState<{ target_agent: string; status: string; task_id?: string; duration_ms?: number }[]>([]);
+  const [optStatus, setOptStatus] = useState<string>("recommended_only");
+  const [executedTasks, setExecutedTasks] = useState<{ target_agent: string; status: string; task_id?: string; duration_ms?: number; reason?: string }[]>([]);
 
   const { data: investigations = [] } = useQuery({
     queryKey: ["investigations"],
@@ -175,8 +176,9 @@ export const InvestigationWorkspace: React.FC = () => {
   const optimizeMutation = useMutation({
     mutationFn: (execute: boolean = false) =>
       apiFetch<{
+        execution_status?: string;
         recommendations: { agent_name: string; action: string; score: number; reason: string }[];
-        executed_tasks?: { target_agent: string; status: string; task_id?: string; duration_ms?: number }[];
+        executed_tasks?: { target_agent: string; status: string; task_id?: string; duration_ms?: number; reason?: string }[];
       }>(
         `/api/investigations/${activeId}/optimize-tasks`,
         {
@@ -186,6 +188,7 @@ export const InvestigationWorkspace: React.FC = () => {
       ),
     onSuccess: (res, execute) => {
       setOptRecs(res.recommendations || []);
+      setOptStatus(res.execution_status || "recommended_only");
       setExecutedTasks(res.executed_tasks || []);
       if (execute) {
         queryClient.invalidateQueries({ queryKey: ["investigation-gaps", activeId] });
@@ -515,18 +518,20 @@ export const InvestigationWorkspace: React.FC = () => {
                   </div>
                   {optRecs.length > 0 && (
                     <div className="pt-2 border-t border-[#1E293B] space-y-1.5">
-                      <div className="text-xs font-semibold text-[#93C5FD]">Task Optimizer Recommendations</div>
+                      <div className="text-xs font-semibold text-[#93C5FD]">
+                        Task Optimizer Recommendations ({optStatus === "executed" || optStatus === "idempotent_replay" ? optStatus : "Not Executed — Approval Required"})
+                      </div>
                       {optRecs.map((rec, i) => (
                         <div key={i} className="text-xs text-[#CBD5E1] font-mono">
-                          [{rec.action.toUpperCase()}] {rec.agent_name} (score={rec.score}) — {rec.reason}
+                          [{rec.action.toUpperCase()}] {rec.agent_name} (heuristic score={rec.score}) — {rec.reason}
                         </div>
                       ))}
                       {executedTasks.length > 0 && (
                         <div className="pt-1.5 border-t border-[#1E293B] space-y-1">
-                          <div className="text-xs font-semibold text-emerald-400">Executed Follow-Up Tasks</div>
+                          <div className="text-xs font-semibold text-emerald-400">Dispatch Outcomes ({optStatus})</div>
                           {executedTasks.map((t, i) => (
                             <div key={i} className="text-xs text-emerald-200 font-mono">
-                              {t.target_agent} → {t.status} {t.task_id ? `(${t.task_id}, ${t.duration_ms ?? 0}ms)` : ""}
+                              {t.target_agent} → {t.status} {t.task_id ? `(${t.task_id}, ${t.duration_ms ?? 0}ms)` : ""}{t.reason ? ` — ${t.reason}` : ""}
                             </div>
                           ))}
                         </div>
