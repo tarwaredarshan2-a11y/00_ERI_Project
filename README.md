@@ -122,6 +122,7 @@ Run each backend test module in a separate process: the modules configure distin
 - [Feature inventory](docs/ERI_FEATURE_INVENTORY.md)
 - [Architecture](docs/ERI_FINAL_ARCHITECTURE.md), [architecture audit](docs/ARCHITECTURE_AUDIT.md), and [operational model](docs/OPERATIONAL_MODEL.md)
 - [ERI-X implementation plan](docs/IMPLEMENTATION_PLAN.md)
+- [ERI-X evaluation & ablation report](docs/ERI_X_EVALUATION_REPORT.md)
 - [Limitations and external requirements](docs/ERI_KNOWN_LIMITATIONS.md)
 - [Zero-to-run guide](docs/ERI_ZERO_TO_RUN_GUIDE.md)
 - [Demo runbook](docs/ERI_DEMO_RUNBOOK.md), [screen-by-screen demo](docs/ERI_SCREEN_BY_SCREEN_DEMO.md), and [failure recovery](docs/ERI_DEMO_FAILURE_RECOVERY.md)

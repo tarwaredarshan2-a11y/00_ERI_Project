@@ -60,3 +60,16 @@ Security review, verified RBAC, HTTPS, managed secrets, tested data-source integ
 4. Follow the persisted finding through the investigation and Coordinator tasks.
 5. Explain what ERI did not observe.
 6. If live collection is unavailable, use recorded replay and label it clearly.
+
+
+---
+
+## ERI-X Viva & Architecture Positioning
+
+**One-line honest summary:**
+> *ERI-X is an evidence-aware, deterministic, multi-agent cybersecurity investigation prototype with cross-domain relationship validation, uncertainty assessment, competing hypotheses, gap-driven task dispatch, and scenario-based evaluation.*
+
+### Key ERI-X Defense Points
+1. **Why not correlate everything that happens within 1 hour?** Temporal proximity alone (`TEMPORALLY_ASSOCIATED`), domain-only mentions (`MENTIONED_DOMAIN`), and user-only matches (`ASSOCIATED_WITH_USER`) are explicitly kept `WEAK` so ERI-X never fabricates causation without device/process/network provenance.
+2. **How does ERI-X handle missing telemetry?** `gap_detector.py` distinguishes `SOURCE_NOT_APPLICABLE` from `COLLECTOR_OFFLINE` and `COLLECTION_DELAYED`, and `hypothesis_engine.py` outputs `insufficient_evidence` or `undetermined` rather than forcing an attack or benign verdict.
+3. **What did the 18-scenario evaluation show?** Across 18 controlled scenarios (`S01`–`S18`, [docs/ERI_X_EVALUATION_REPORT.md](docs/ERI_X_EVALUATION_REPORT.md)), ERI-X Full reduced incident FPR from `0.875` (naive correlation) and `0.625` (individual agents) to `0.375`, achieved `0.792` relationship precision (`0.826` recall, `0.809` F1), and detected open telemetry gaps in `17/18` (`0.944`) outage scenarios (with `S08` being file-only where endpoint logs are `SOURCE_NOT_APPLICABLE`).

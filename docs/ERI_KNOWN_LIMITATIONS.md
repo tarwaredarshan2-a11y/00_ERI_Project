@@ -37,6 +37,6 @@ Unit tests and local demo flows use fixtures or synthetic inputs. They cannot es
 ## ERI-X Module Limitations
 
 - **Heuristic Hypothesis Ranking:** `EvidenceHypothesisRecord.rank_score` is a `deterministic_heuristic_ranking`, not a statistically calibrated probability of attack.
-- **Predefined Benchmark Scenarios:** Scenario replay (`S01`–`S10`) evaluates deterministic synthetic/recorded scenarios and fault profiles rather than a live enterprise SOC benchmark.
+- **Predefined Benchmark Scenarios:** Scenario replay (`S01`–`S18`) evaluates deterministic synthetic/recorded scenarios and fault profiles rather than a live enterprise SOC benchmark.
 - **Controlled Follow-Up Dispatch:** Gap-driven task execution via `POST /api/investigations/{id}/optimize-tasks` requires explicit `approved=true` and only dispatches agents whose underlying local collectors/sources are available.
 - **Unsupported Claims:** Do not claim calibrated attack probabilities, enterprise-scale live telemetry coverage, automated containment without human approval, or live threat-intelligence enrichment. See [ERI-X Evaluation Report](ERI_X_EVALUATION_REPORT.md) for measured 18-scenario benchmark results.

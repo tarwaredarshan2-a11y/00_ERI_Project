@@ -33,3 +33,12 @@ Use this checklist for a controlled academic demonstration. It is not production
 ## Current status
 
 The project is suitable for a supervised demonstration when configured and verified locally. Do not label it production-ready based only on a passing build or unit tests.
+
+
+## Latest Verified Baseline (ERI-X)
+
+- `backend/tests/test_eri_x_capabilities.py`: `16/16` passed
+- `backend/tests/test_soc_orchestration.py`: `12/12` passed
+- `backend/tests/test_coordinated_intelligence.py`: `4/4` passed
+- `cd frontend && npm run build` (`tsc -b && vite build`): passed (`0` errors)
+- Evaluation benchmark (`S01`–`S18`): documented in [ERI-X Evaluation Report](ERI_X_EVALUATION_REPORT.md)

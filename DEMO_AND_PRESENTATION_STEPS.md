@@ -114,3 +114,14 @@ Follow these exact steps in order during your demonstration. Everything below ma
 If the professor's email takes longer than 15 seconds due to network delay:
 - Show **Data Sources** (`/integrations`) to prove IMAP is `ready`.
 - Use **`Run Network -> Endpoint Chain`** in **Investigations** and **`Run Bounded Pipeline Test`** in **Collectors & Agents** to demonstrate live multi-agent orchestration, parallel waves, and guardrails immediately.
+
+
+---
+
+## ERI-X Investigation Workspace Demo Steps
+
+1. **Open `/investigations` (`InvestigationWorkspace.tsx`):** Select an active or replayed investigation.
+2. **Relationship Validation Panel:** Filter by `VALIDATED`, `WEAK`, `REJECTED`, and `UNAVAILABLE`. Point out that domain mentions without network telemetry (`MENTIONED_DOMAIN`) and user-only matches (`ASSOCIATED_WITH_USER`) remain `WEAK`, while device + hash/PID attribution (`EXECUTED_BY`) is `VALIDATED`.
+3. **Confidence & Contradiction Panel:** Show `Agent Participation` vs. `Source Availability` separately, and note that scores are labeled `deterministic_heuristic_confidence` (not calibrated attack probabilities).
+4. **Evidence Gaps & Approved Task Dispatch:** Click **Optimize Follow-Up Tasks** to preview scored recommendations (`Not Executed — Approval Required`), then click **Approve & Execute** to run authorized dispatch through `TaskValidator` + `TaskDispatcher` (with placeholder blocking, idempotency, and audit logging).
+5. **Scenario Replay & Evaluation (`S01`–`S18`):** Replay a scenario (e.g., `S01` with `collector_outage` or `duplicate_events`) to demonstrate isolated collector-fault testing and exact-pair ground-truth `Rel Precision`, `Rel Recall`, and `False Assoc` metrics (see [docs/ERI_X_EVALUATION_REPORT.md](docs/ERI_X_EVALUATION_REPORT.md)).

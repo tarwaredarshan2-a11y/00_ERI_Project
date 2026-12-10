@@ -26,10 +26,11 @@ For current scope, use [Feature Inventory](ERI_FEATURE_INVENTORY.md), [Known Lim
 
 ## ERI-X Quality Hardening Status
 
-All six ERI-X modules, UI panels in `frontend/src/pages/InvestigationWorkspace.tsx`, and 9 regression tests in `backend/tests/test_eri_x_capabilities.py` are implemented and verified:
-- Semantic relationship hardening (`MENTIONED_DOMAIN`, `ASSOCIATED_WITH_USER`, device + hash/filename/PID `EXECUTED_BY`).
-- Separate `agent_participation` and `source_availability` metrics plus multi-agent `CONFIRMED` gating.
-- Context-aware evidence gaps (`SOURCE_NOT_APPLICABLE`), collector freshness checks, and isolated `simulated_collector_states`.
-- Stable `hypothesis_id`s with `AuditEventRecord` revision history and explicit `deterministic_heuristic_ranking` score type.
-- Analyst-approved follow-up task dispatch (`execute=true`, `approved=true`) through `TaskValidator` and `TaskDispatcher`.
-- Ground-truth relationship TP/FP/FN, precision, recall, F1, and false-association-rate computation in scenario replay.
+All six ERI-X modules, UI panels in `frontend/src/pages/InvestigationWorkspace.tsx`, 16 regression tests in `backend/tests/test_eri_x_capabilities.py`, and the 18-scenario evaluation/ablation report (`docs/ERI_X_EVALUATION_REPORT.md`) are implemented and verified:
+- Semantic relationship hardening (`MENTIONED_DOMAIN`, `ASSOCIATED_WITH_USER`, device + hash/filename/PID `EXECUTED_BY`, `source_id` + `method` provenance gating).
+- Independent corroboration gating (`>= 2` distinct agents & `source_id`s) and separate `agent_participation` vs `source_availability` metrics (`is_calibrated_probability: False`).
+- Context-aware evidence gaps (`SOURCE_NOT_APPLICABLE`), `analysis_status == "completed"` coverage gating, collector freshness checks, and isolated `simulated_collector_states`.
+- Stable `hypothesis_id`s with `AuditEventRecord` revision history, `insufficient_evidence` / `undetermined` outcomes, and explicit `deterministic_heuristic_ranking` score type.
+- Role-authorized, audited, idempotent follow-up task dispatch (`execute=true`, `approved=true`) with missing/placeholder indicator blocking and safe partial-failure handling.
+- Stale-cache invalidation (`_is_derived_stale`) across investigation GET routes on late-arriving evidence.
+- Exact evidence-pair ground-truth TP/FP/FN, precision, recall, F1, false-association-rate, and comparative ablation across 18 scenarios (`S01`–`S18`).
