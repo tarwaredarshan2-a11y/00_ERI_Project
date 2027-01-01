@@ -117,6 +117,8 @@ npm run build
 
 Run each backend test module in a separate process: the modules configure distinct SQLite test databases, and a single-process full-suite run can leave SQLAlchemy's module-level engine bound to the first database. Tests use local fixtures and recorded/synthetic inputs; they do not prove protection against real malware, live Gmail connectivity, or production readiness. Report the actual result from the current checkout rather than relying on a previously recorded test count.
 
+GitHub Actions runs the isolated backend test modules and frontend type-check/build on pull requests and pushes to `main`.
+
 ## Documentation
 
 - [Feature inventory](docs/ERI_FEATURE_INVENTORY.md)
